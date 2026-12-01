@@ -996,15 +996,26 @@ async function handleFormSubmit(e) {
         
         import('../utils.js').then(async ({ logProducto }) => {
             let detalles = [];
+            const extraLog = {
+                stockResultante: Number(productoData.stock) || 0,
+                precioUnitario: Number(productoData.venta) || 0
+            };
             if (isNew) {
-                detalles.push(`Venta: $${productoData.venta}, Costo: $${productoData.costo}`);
+                detalles.push(`Venta: $${productoData.venta}, Costo: $${productoData.costo}, Stock inicial: ${productoData.stock}`);
+                if ((Number(productoData.stock) || 0) > 0) {
+                    extraLog.deltaStock = Number(productoData.stock);
+                }
                 if (productoData.publicarEnWeb) {
                     detalles.push(`Tiendanube: Publicado (Cat: ${productoData.categoriaWeb || 'Sin categoría'})`);
                 }
             } else if (oldProducto) {
                 if (oldProducto.venta !== productoData.venta) detalles.push(`Venta: $${oldProducto.venta} -> $${productoData.venta}`);
                 if (oldProducto.costo !== productoData.costo) detalles.push(`Costo: $${oldProducto.costo} -> $${productoData.costo}`);
-                if (oldProducto.stock !== productoData.stock) detalles.push(`Stock: ${oldProducto.stock} -> ${productoData.stock}`);
+                if (oldProducto.stock !== productoData.stock) {
+                    const diffStock = (Number(productoData.stock) || 0) - (Number(oldProducto.stock) || 0);
+                    detalles.push(`Stock: ${oldProducto.stock} -> ${productoData.stock} (${diffStock >= 0 ? '+' : ''}${diffStock})`);
+                    if (diffStock !== 0) extraLog.deltaStock = diffStock;
+                }
                 if (!!oldProducto.publicarEnWeb !== !!productoData.publicarEnWeb) {
                     detalles.push(`Tiendanube: ${productoData.publicarEnWeb ? 'Publicado' : 'Oculto'}`);
                 }
@@ -1013,7 +1024,7 @@ async function handleFormSubmit(e) {
                 }
             }
             if (detalles.length > 0 || isNew) {
-                await logProducto(finalId, productoData.nombre, isNew ? 'creación' : 'edición', detalles.join(' | '));
+                await logProducto(finalId, productoData.nombre, isNew ? 'creación' : 'edición', detalles.join(' | '), extraLog);
             }
         });
 
@@ -1747,30 +1758,338 @@ function resetProductoModal() {
     }
 }
 
-// --- LÓGICA DEL MODAL DEL HISTORIAL DE PRECIOS ---
+// --- LÓGICA DEL MODAL KARDEX / HISTORIAL COMPLETO DEL PRODUCTO ---
 let historialModalInstance = null;
+let historialLogsCache = [];
+let historialFiltroActivo = 'todos';
+let historialProductoActualId = null;
+
+function inferDeltaStockFromLog(log) {
+    if (typeof log.deltaStock === 'number' && !isNaN(log.deltaStock)) {
+        return log.deltaStock;
+    }
+    const detalles = String(log.detalles || '');
+    // Fallback para registros viejos de ingreso express: "Suma Stock: +4"
+    const matchSuma = detalles.match(/Suma Stock:\s*([+-]?\d+)/i);
+    if (matchSuma) return parseInt(matchSuma[1], 10);
+    // Fallback para ediciones viejas: "Stock: 5 -> 9"
+    const matchStock = detalles.match(/Stock:\s*(\d+)\s*->\s*(\d+)/i);
+    if (matchStock) return parseInt(matchStock[2], 10) - parseInt(matchStock[1], 10);
+    return null;
+}
+
+function getHistorialCategory(accionRaw) {
+    const a = normalizeString(accionRaw || '');
+    if (a === 'venta') return 'ventas';
+    if (a === 'devolucion' || a === 'anulacion') return 'devoluciones';
+    if (a === 'ingreso express' || a === 'creacion' || a === 'ingreso') return 'ingresos';
+    return 'precios';
+}
+
+function renderHistorialKardexTabla() {
+    const tbody = document.getElementById('historial-tbody');
+    if (!tbody) return;
+
+    // 1. Calcular KPIs en base a todos los registros cargados en memoria
+    let totalIngresado = 0;
+    let totalVendido = 0;
+    let cantVentas = 0;
+    let totalDevuelto = 0;
+
+    historialLogsCache.forEach(log => {
+        const delta = inferDeltaStockFromLog(log);
+        const cat = getHistorialCategory(log.accion);
+        if (cat === 'ventas') {
+            cantVentas++;
+            totalVendido += delta !== null ? Math.abs(delta) : 0;
+        } else if (cat === 'devoluciones') {
+            totalDevuelto += delta !== null ? Math.abs(delta) : 0;
+        } else if (delta !== null && delta > 0) {
+            totalIngresado += delta;
+        }
+    });
+
+    const elKpiIng = document.getElementById('kpi-hist-ingresado');
+    const elKpiVend = document.getElementById('kpi-hist-vendido');
+    const elKpiVendSub = document.getElementById('kpi-hist-vendido-sub');
+    const elKpiIngSub = document.getElementById('kpi-hist-ingresado-sub');
+    if (elKpiIng) elKpiIng.textContent = `+${totalIngresado} u.`;
+    if (elKpiIngSub) elKpiIngSub.textContent = totalDevuelto > 0 ? `Incluye +${totalDevuelto} u. devueltas aparte` : 'Ingresos registrados';
+    if (elKpiVend) elKpiVend.textContent = `${totalVendido} u.`;
+    if (elKpiVendSub) elKpiVendSub.textContent = `${cantVentas} venta${cantVentas === 1 ? '' : 's'} registrada${cantVentas === 1 ? '' : 's'}`;
+
+    // 2. Filtrar según pestaña activa
+    let logsFiltrados = historialLogsCache;
+    if (historialFiltroActivo !== 'todos') {
+        logsFiltrados = historialLogsCache.filter(log => {
+            const cat = getHistorialCategory(log.accion);
+            if (historialFiltroActivo === 'ingresos') {
+                const delta = inferDeltaStockFromLog(log);
+                return cat === 'ingresos' || (delta !== null && delta > 0 && cat !== 'devoluciones');
+            }
+            return cat === historialFiltroActivo;
+        });
+    }
+
+    if (logsFiltrados.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-muted">No hay movimientos para este filtro.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = logsFiltrados.map(log => {
+        const date = log.fecha?.toDate ? log.fecha.toDate() : new Date(log.fecha);
+        const dateStr = isNaN(date) ? '-' : date.toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
+        const accNorm = normalizeString(log.accion || '');
+        const delta = inferDeltaStockFromLog(log);
+
+        let badgeColor = 'bg-secondary';
+        let iconAccion = 'fa-info-circle';
+        if (accNorm === 'venta') { badgeColor = 'bg-primary'; iconAccion = 'fa-shopping-cart'; }
+        else if (accNorm === 'devolucion') { badgeColor = 'bg-info text-dark'; iconAccion = 'fa-undo-alt'; }
+        else if (accNorm === 'ingreso express') { badgeColor = 'bg-success'; iconAccion = 'fa-truck-loading'; }
+        else if (accNorm === 'creacion') { badgeColor = 'bg-success bg-opacity-75'; iconAccion = 'fa-plus-circle'; }
+        else if (accNorm === 'edicion') { badgeColor = 'bg-warning text-dark'; iconAccion = 'fa-pen'; }
+        else if (accNorm === 'eliminacion') { badgeColor = 'bg-danger'; iconAccion = 'fa-trash'; }
+        else if (accNorm === 'actualizacion masiva') { badgeColor = 'bg-dark'; iconAccion = 'fa-layer-group'; }
+
+        let cantHtml = '<span class="text-muted">-</span>';
+        if (delta !== null && delta !== 0) {
+            if (delta > 0) {
+                cantHtml = `<span class="badge bg-success bg-opacity-10 text-success border border-success fw-bold">+${delta} u.</span>`;
+            } else {
+                cantHtml = `<span class="badge bg-danger bg-opacity-10 text-danger border border-danger fw-bold">${delta} u.</span>`;
+            }
+        }
+
+        const stockFinalHtml = (log.stockResultante !== undefined && log.stockResultante !== null)
+            ? `<span class="fw-bold text-dark">${log.stockResultante} u.</span>`
+            : '<span class="text-muted">-</span>';
+
+        const usuarioDisplay = log.userName || (log.usuario ? log.usuario.split('@')[0] : 'Sistema');
+        const origenTag = log._fromPastSales ? ' <span class="badge bg-light text-muted border ms-1" title="Recuperado de archivo histórico de ventas">Histórico</span>' : '';
+
+        let detallesHtml = log.detalles || '-';
+        detallesHtml = detallesHtml.replace(/Ticket\s*#(\d+)/gi, (match, num) => {
+            return `<a href="#" class="fw-bold text-primary text-decoration-underline btn-abrir-ticket-historial" data-ticket-id="${num}" title="Clic para abrir el detalle del Ticket #${num}"><i class="fas fa-receipt me-1"></i>Ticket #${num}</a>`;
+        });
+
+        return `
+            <tr>
+                <td class="text-nowrap small">${dateStr}</td>
+                <td><span class="small fw-bold text-dark">${usuarioDisplay}</span></td>
+                <td><span class="badge ${badgeColor}"><i class="fas ${iconAccion} me-1"></i>${(log.accion || '').toUpperCase()}</span>${origenTag}</td>
+                <td class="text-center text-nowrap">${cantHtml}</td>
+                <td class="text-center text-nowrap small">${stockFinalHtml}</td>
+                <td class="small text-muted">${detallesHtml}</td>
+            </tr>
+        `;
+    }).join('');
+}
+
+async function cargarVentasHistoricasProducto(productoId, dias = 30, btnEl = null) {
+    const originalHtml = btnEl ? btnEl.innerHTML : '';
+    if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Buscando...';
+    }
+
+    try {
+        const fechaLimite = new Date();
+        fechaLimite.setDate(fechaLimite.getDate() - dias);
+        const yyyy = fechaLimite.getFullYear();
+        const mm = String(fechaLimite.getMonth() + 1).padStart(2, '0');
+        const dd = String(fechaLimite.getDate()).padStart(2, '0');
+        const fechaCorteStr = `${yyyy}-${mm}-${dd}`;
+
+        const qVentas = query(collection(db, 'ventas'), where('fecha', '>=', fechaCorteStr));
+        const snapVentas = await getDocs(qVentas);
+
+        // Tickets ya presentes en productos_logs para no duplicar
+        const ticketsExistentes = new Set(
+            historialLogsCache
+                .filter(l => l.ticketId !== undefined && l.ticketId !== null)
+                .map(l => `${normalizeString(l.accion)}_${l.ticketId}`)
+        );
+
+        let agregados = 0;
+        snapVentas.forEach(docSnap => {
+            const v = docSnap.data();
+            const itemsMatch = (v.productos || []).filter(p => !p.isDeuda && p.id === productoId);
+            if (itemsMatch.length === 0) return;
+
+            // Parsear fecha real del ticket
+            let fechaObj = new Date(`${v.fecha}T12:00:00`);
+            if (v.timestamp && typeof v.timestamp === 'string') {
+                // Formato típico "DD/MM/YYYY, HH:MM:SS"
+                const m = v.timestamp.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})[\s,]+(\d{1,2}):(\d{2})/);
+                if (m) {
+                    fechaObj = new Date(parseInt(m[3]), parseInt(m[2]) - 1, parseInt(m[1]), parseInt(m[4]), parseInt(m[5]));
+                }
+            }
+
+            const vendedorNom = v.vendedor?.nombre || (v.vendedor?.email ? v.vendedor.email.split('@')[0] : 'Sistema');
+            const cliNom = v.cliente?.nombre || 'Consumidor Final';
+
+            itemsMatch.forEach(item => {
+                const cant = Number(item.cantidad) || 1;
+                const precio = Number(item.precio) || 0;
+                const varTag = item.isVariant && item.varianteCodigo ? ` [Var: ${item.varianteCodigo}]` : '';
+
+                const keyVenta = `venta_${v.ticketId}`;
+                if (!ticketsExistentes.has(keyVenta)) {
+                    historialLogsCache.push({
+                        productoId,
+                        productoNombre: item.nombre || '',
+                        accion: 'venta',
+                        detalles: `Ticket #${v.ticketId || '-'} | Cliente: ${cliNom} | ${cant} x ${formatCurrency(precio)}${varTag}${v.estado === 'anulada' ? ' (Venta Anulada)' : ''}`,
+                        deltaStock: -cant,
+                        ticketId: v.ticketId,
+                        usuario: v.vendedor?.email || vendedorNom,
+                        userName: vendedorNom,
+                        fecha: fechaObj,
+                        _fromPastSales: true
+                    });
+                    ticketsExistentes.add(keyVenta);
+                    agregados++;
+                }
+
+                if (v.estado === 'anulada') {
+                    const keyDev = `devolucion_${v.ticketId}`;
+                    if (!ticketsExistentes.has(keyDev)) {
+                        historialLogsCache.push({
+                            productoId,
+                            productoNombre: item.nombre || '',
+                            accion: 'devolución',
+                            detalles: `Anulación Ticket #${v.ticketId || '-'} | Cliente: ${cliNom} | Devueltas +${cant} u.`,
+                            deltaStock: cant,
+                            ticketId: v.ticketId,
+                            usuario: v.vendedor?.email || vendedorNom,
+                            userName: vendedorNom,
+                            fecha: new Date(fechaObj.getTime() + 1000),
+                            _fromPastSales: true
+                        });
+                        ticketsExistentes.add(keyDev);
+                        agregados++;
+                    }
+                }
+            });
+        });
+
+        historialLogsCache.sort((a, b) => {
+            const dateA = a.fecha?.toDate ? a.fecha.toDate() : new Date(a.fecha);
+            const dateB = b.fecha?.toDate ? b.fecha.toDate() : new Date(b.fecha);
+            return dateB - dateA;
+        });
+
+        renderHistorialKardexTabla();
+        showToast(
+            agregados > 0
+                ? `Se incorporaron ${agregados} movimientos de ventas de los últimos ${dias} días.`
+                : `No se encontraron ventas adicionales en los últimos ${dias} días.`,
+            agregados > 0 ? 'fa-check-circle' : 'fa-info-circle',
+            agregados > 0 ? '#1cc88a' : '#0dcaf0'
+        );
+    } catch (err) {
+        console.error('Error buscando ventas históricas:', err);
+        showToast('No se pudieron cargar las ventas anteriores.', 'fa-times-circle', '#dc3545');
+    } finally {
+        if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.innerHTML = originalHtml;
+        }
+    }
+}
 
 async function showHistorialModal(productoId, productoNombre) {
+    historialProductoActualId = productoId;
+    historialFiltroActivo = 'todos';
+    historialLogsCache = [];
+
     let modalEl = document.getElementById('historialProductoModal');
     if (!modalEl) {
         modalEl = document.createElement('div');
         modalEl.className = 'modal fade';
         modalEl.id = 'historialProductoModal';
         modalEl.innerHTML = `
-            <div class="modal-dialog modal-lg modal-dialog-scrollable">
-                <div class="modal-content" style="border-radius: 1rem;">
-                    <div class="modal-header bg-light">
-                        <h5 class="modal-title fw-bold"><i class="fas fa-history me-2 text-primary"></i>Historial: <span id="historial-prod-nombre" class="text-primary"></span></h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+                <div class="modal-content border-0 shadow-lg" style="border-radius: 1rem;">
+                    <div class="modal-header bg-primary text-white border-0 py-3 px-4">
+                        <div>
+                            <h5 class="modal-title fw-bold mb-0"><i class="fas fa-history me-2"></i>Kardex e Historial: <span id="historial-prod-nombre"></span></h5>
+                            <small class="text-white-50" id="historial-prod-subtitulo">Movimientos de stock, ventas, devoluciones y cambios de precio</small>
+                        </div>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                     </div>
-                    <div class="modal-body p-0">
-                        <div class="table-responsive">
-                            <table class="table table-hover table-striped mb-0 text-sm">
-                                <thead class="table-light sticky-top">
+                    <div class="modal-body p-4">
+                        <!-- 4 Tarjetas KPI Superiores -->
+                        <div class="row g-3 mb-4">
+                            <div class="col-6 col-md-3">
+                                <div class="card border-0 shadow-sm rounded-4 bg-light h-100">
+                                    <div class="card-body p-3">
+                                        <span class="text-muted small fw-bold text-uppercase d-block">Stock Actual</span>
+                                        <h4 class="fw-bold mb-0" id="kpi-hist-stock">0 u.</h4>
+                                        <small class="text-muted" id="kpi-hist-sku">SKU: -</small>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <div class="card border-0 shadow-sm rounded-4 bg-light h-100">
+                                    <div class="card-body p-3">
+                                        <span class="text-muted small fw-bold text-uppercase d-block">Total Ingresado</span>
+                                        <h4 class="fw-bold text-success mb-0" id="kpi-hist-ingresado">+0 u.</h4>
+                                        <small class="text-muted" id="kpi-hist-ingresado-sub">Ingresos registrados</small>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <div class="card border-0 shadow-sm rounded-4 bg-light h-100">
+                                    <div class="card-body p-3">
+                                        <span class="text-muted small fw-bold text-uppercase d-block">Total Vendido</span>
+                                        <h4 class="fw-bold text-primary mb-0" id="kpi-hist-vendido">0 u.</h4>
+                                        <small class="text-muted" id="kpi-hist-vendido-sub">0 ventas registradas</small>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <div class="card border-0 shadow-sm rounded-4 bg-light h-100">
+                                    <div class="card-body p-3">
+                                        <span class="text-muted small fw-bold text-uppercase d-block">Precio Actual</span>
+                                        <h4 class="fw-bold text-dark mb-0" id="kpi-hist-precio">$0</h4>
+                                        <small class="text-muted" id="kpi-hist-costo">Costo: $0</small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Barra de Filtros Rápidos + Búsqueda Opcional de Ventas Anteriores -->
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                            <div class="btn-group btn-group-sm" role="group" id="historial-filtros-group">
+                                <button type="button" class="btn btn-primary fw-semibold" data-filter="todos">Todos</button>
+                                <button type="button" class="btn btn-outline-primary" data-filter="ventas"><i class="fas fa-shopping-cart me-1"></i>Ventas</button>
+                                <button type="button" class="btn btn-outline-success" data-filter="ingresos"><i class="fas fa-boxes me-1"></i>Ingresos / Stock</button>
+                                <button type="button" class="btn btn-outline-info" data-filter="devoluciones"><i class="fas fa-undo-alt me-1"></i>Devoluciones</button>
+                                <button type="button" class="btn btn-outline-secondary" data-filter="precios"><i class="fas fa-dollar-sign me-1"></i>Precios / Ediciones</button>
+                            </div>
+                            <div class="btn-group btn-group-sm">
+                                <button type="button" class="btn btn-outline-dark rounded-start-pill" id="btn-hist-ventas-30" title="Busca ventas anteriores a esta actualización en los últimos 30 días">
+                                    <i class="fas fa-search me-1"></i>Ventas anteriores (30d)
+                                </button>
+                                <button type="button" class="btn btn-outline-dark rounded-end-pill" id="btn-hist-ventas-90" title="Busca ventas anteriores a esta actualización en los últimos 90 días">
+                                    90d
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Tabla Kardex -->
+                        <div class="table-responsive border rounded-4" style="max-height: 430px; overflow-y: auto;">
+                            <table class="table table-hover table-striped align-middle mb-0 text-sm">
+                                <thead class="table-light sticky-top small text-uppercase text-muted">
                                     <tr>
-                                        <th>Fecha</th>
-                                        <th>Usuario</th>
-                                        <th>Acción</th>
+                                        <th>Fecha y Hora</th>
+                                        <th>Usuario / Vendedor</th>
+                                        <th>Movimiento</th>
+                                        <th class="text-center">Cant.</th>
+                                        <th class="text-center">Stock Final</th>
                                         <th>Detalles</th>
                                     </tr>
                                 </thead>
@@ -1779,64 +2098,244 @@ async function showHistorialModal(productoId, productoNombre) {
                             </table>
                         </div>
                     </div>
+                    <div class="modal-footer bg-light border-0 px-4 py-2 d-flex justify-content-between">
+                        <small class="text-muted"><i class="fas fa-bolt text-success me-1"></i>Consulta optimizada: solo lee los movimientos de este producto.</small>
+                        <button type="button" class="btn btn-secondary btn-sm rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Cerrar</button>
+                    </div>
                 </div>
             </div>
         `;
         document.body.appendChild(modalEl);
+
+        // Listeners de filtros rápidos (en memoria, 0 lecturas)
+        const filtrosGroup = modalEl.querySelector('#historial-filtros-group');
+        filtrosGroup.addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-filter]');
+            if (!btn) return;
+            historialFiltroActivo = btn.dataset.filter;
+            filtrosGroup.querySelectorAll('button').forEach(b => {
+                b.className = b === btn ? 'btn btn-primary fw-semibold' : 'btn btn-outline-secondary';
+            });
+            renderHistorialKardexTabla();
+        });
+
+        modalEl.querySelector('#btn-hist-ventas-30').onclick = (e) => {
+            if (historialProductoActualId) cargarVentasHistoricasProducto(historialProductoActualId, 30, e.currentTarget);
+        };
+        modalEl.querySelector('#btn-hist-ventas-90').onclick = (e) => {
+            if (historialProductoActualId) cargarVentasHistoricasProducto(historialProductoActualId, 90, e.currentTarget);
+        };
+
+        // Click en "Ticket #NNN" para abrir el detalle completo de esa venta (1 sola lectura bajo demanda)
+        modalEl.querySelector('#historial-tbody').addEventListener('click', (e) => {
+            const linkTicket = e.target.closest('.btn-abrir-ticket-historial');
+            if (!linkTicket) return;
+            e.preventDefault();
+            const ticketNum = linkTicket.dataset.ticketId;
+            if (ticketNum) abrirDetalleTicketDesdeHistorial(ticketNum);
+        });
     }
-    
+
     if (!historialModalInstance) {
         historialModalInstance = new bootstrap.Modal(modalEl);
     }
 
+    // Reset visual de botones de filtro
+    const filtrosGroup = modalEl.querySelector('#historial-filtros-group');
+    if (filtrosGroup) {
+        filtrosGroup.querySelectorAll('button').forEach(b => {
+            b.className = b.dataset.filter === 'todos' ? 'btn btn-primary fw-semibold' : 'btn btn-outline-secondary';
+        });
+    }
+
+    // Poblar KPIs instantáneos desde el caché local del producto (0 lecturas)
+    const prodActual = listaCompletaProductos.find(p => p.id === productoId);
     document.getElementById('historial-prod-nombre').textContent = productoNombre;
+    const stockActualNum = prodActual
+        ? (prodActual.tieneVariantes && prodActual.variantes ? prodActual.variantes.reduce((acc, v) => acc + (parseInt(v.stock) || 0), 0) : (parseInt(prodActual.stock) || 0))
+        : 0;
+    const elStock = document.getElementById('kpi-hist-stock');
+    if (elStock) {
+        elStock.textContent = `${stockActualNum} u.`;
+        elStock.className = `fw-bold mb-0 ${stockActualNum <= 0 ? 'text-danger' : (prodActual && stockActualNum <= (prodActual.stockMinimo || 0) ? 'text-warning-emphasis' : 'text-dark')}`;
+    }
+    const elSku = document.getElementById('kpi-hist-sku');
+    if (elSku) elSku.textContent = `SKU: ${prodActual?.codigo || 'N/A'}`;
+    const elPrecio = document.getElementById('kpi-hist-precio');
+    if (elPrecio) elPrecio.textContent = formatCurrency(prodActual?.venta || 0);
+    const elCosto = document.getElementById('kpi-hist-costo');
+    if (elCosto) elCosto.textContent = `Costo: ${formatCurrency(prodActual?.costo || 0)}`;
+    const elIng = document.getElementById('kpi-hist-ingresado');
+    if (elIng) elIng.textContent = '...';
+    const elVend = document.getElementById('kpi-hist-vendido');
+    if (elVend) elVend.textContent = '...';
+
     const tbody = document.getElementById('historial-tbody');
-    tbody.innerHTML = '<tr><td colspan="4" class="text-center py-4"><div class="spinner-border text-primary"></div> Cargando registros...</td></tr>';
-    
+    tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4"><div class="spinner-border text-primary"></div> Cargando movimientos del producto...</td></tr>';
+
     historialModalInstance.show();
 
     try {
         const q = query(collection(db, 'productos_logs'), where('productoId', '==', productoId));
         const snapshot = await getDocs(q);
-        
-        let logs = [];
-        snapshot.forEach(doc => logs.push(doc.data()));
-        
+
+        const logs = [];
+        snapshot.forEach(d => logs.push(d.data()));
+
         logs.sort((a, b) => {
             const dateA = a.fecha?.toDate ? a.fecha.toDate() : new Date(a.fecha);
             const dateB = b.fecha?.toDate ? b.fecha.toDate() : new Date(b.fecha);
             return dateB - dateA;
         });
 
-        tbody.innerHTML = '';
+        historialLogsCache = logs;
+        renderHistorialKardexTabla();
+    } catch (e) {
+        console.error("Error fetching logs", e);
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-3 text-danger">Error al cargar el historial.</td></tr>';
+    }
+}
 
-        if (logs.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="4" class="text-center py-3 text-muted">No hay registros para este producto.</td></tr>';
+async function abrirDetalleTicketDesdeHistorial(ticketIdRaw) {
+    const ticketNum = Number(ticketIdRaw);
+    let modalEl = document.getElementById('historialTicketDetalleModal');
+    if (!modalEl) {
+        modalEl = document.createElement('div');
+        modalEl.className = 'modal fade';
+        modalEl.id = 'historialTicketDetalleModal';
+        modalEl.style.zIndex = '1090';
+        modalEl.innerHTML = `
+            <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+                <div class="modal-content border-0 shadow-lg" style="border-radius: 1rem;">
+                    <div class="modal-header bg-dark text-white border-0 py-3 px-4">
+                        <h5 class="modal-title fw-bold mb-0" id="hist-ticket-titulo"><i class="fas fa-receipt me-2"></i>Detalle de Venta</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-4" id="hist-ticket-body"></div>
+                    <div class="modal-footer bg-light border-0 px-4 py-2 d-flex justify-content-between">
+                        <div class="d-flex gap-2" id="hist-ticket-actions"></div>
+                        <button type="button" class="btn btn-secondary btn-sm rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Cerrar</button>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modalEl);
+    }
+
+    const tituloEl = modalEl.querySelector('#hist-ticket-titulo');
+    const bodyEl = modalEl.querySelector('#hist-ticket-body');
+    const actionsEl = modalEl.querySelector('#hist-ticket-actions');
+    tituloEl.innerHTML = `<i class="fas fa-receipt me-2"></i>Detalle de Venta #${ticketIdRaw}`;
+    bodyEl.innerHTML = '<div class="text-center py-5"><div class="spinner-border text-primary"></div><p class="text-muted mt-2 mb-0">Cargando comprobante...</p></div>';
+    actionsEl.innerHTML = '';
+
+    const bsModal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    bsModal.show();
+    setTimeout(() => {
+        const backdrops = document.querySelectorAll('.modal-backdrop');
+        if (backdrops.length > 1) {
+            backdrops[backdrops.length - 1].style.setProperty('z-index', '1085', 'important');
+        }
+    }, 30);
+
+    try {
+        let q = query(collection(db, 'ventas'), where('ticketId', '==', isNaN(ticketNum) ? ticketIdRaw : ticketNum));
+        let snap = await getDocs(q);
+        if (snap.empty && !isNaN(ticketNum)) {
+            // Fallback por si ticketId fue guardado como string
+            q = query(collection(db, 'ventas'), where('ticketId', '==', String(ticketIdRaw)));
+            snap = await getDocs(q);
+        }
+
+        if (snap.empty) {
+            bodyEl.innerHTML = `<div class="alert alert-warning mb-0">No se encontró la venta <strong>#${ticketIdRaw}</strong> en la base de datos.</div>`;
             return;
         }
 
-        logs.forEach(log => {
-            const date = log.fecha?.toDate ? log.fecha.toDate() : new Date(log.fecha);
-            const dateStr = date.toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
-            
-            let badgeColor = 'bg-secondary';
-            if (log.accion === 'creación') badgeColor = 'bg-success';
-            if (log.accion === 'edición') badgeColor = 'bg-warning text-dark';
-            if (log.accion === 'eliminación') badgeColor = 'bg-danger';
-            if (log.accion === 'actualización masiva') badgeColor = 'bg-info text-dark';
+        const venta = { id: snap.docs[0].id, ...snap.docs[0].data() };
+        const isAnulada = venta.estado === 'anulada';
+        const estadoBadge = isAnulada
+            ? '<span class="badge bg-danger">ANULADA</span>'
+            : '<span class="badge bg-success">FINALIZADA</span>';
 
-            tbody.innerHTML += `
-                <tr>
-                    <td class="text-nowrap">${dateStr}</td>
-                    <td><span class="small fw-bold">${log.usuario.split('@')[0]}</span></td>
-                    <td><span class="badge ${badgeColor}">${log.accion.toUpperCase()}</span></td>
-                    <td class="small">${log.detalles || '-'}</td>
-                </tr>
+        const productosHtml = (venta.productos || []).map(p => {
+            const isActual = p.id === historialProductoActualId;
+            return `
+                <li class="list-group-item d-flex justify-content-between align-items-center ${isActual ? 'bg-primary bg-opacity-10' : ''}">
+                    <div>
+                        <strong class="${isActual ? 'text-primary' : ''}">${p.nombre || 'Producto'}</strong>
+                        ${isActual ? '<span class="badge bg-primary ms-2" style="font-size: 0.65rem;">Este producto</span>' : ''}
+                        <br>
+                        <small class="text-muted">${p.cantidad} x ${formatCurrency(p.precio)}</small>
+                    </div>
+                    <span class="fw-bold">${formatCurrency((Number(p.precio) || 0) * (Number(p.cantidad) || 1))}</span>
+                </li>
             `;
-        });
-    } catch (e) {
-        console.error("Error fetching logs", e);
-        tbody.innerHTML = '<tr><td colspan="4" class="text-center py-3 text-danger">Error al cargar el historial.</td></tr>';
+        }).join('');
+
+        let afipHtml = '';
+        if (venta.facturadoEnArca && venta.arcaData?.CAE) {
+            const cbtNro = String(venta.arcaData.CbteNro || '').padStart(8, '0');
+            const ptoVta = String(venta.arcaData.PtoVta || '0003').padStart(5, '0');
+            afipHtml = `
+                <div class="alert alert-info border-0 rounded-3 mt-3 mb-0 py-2 px-3 small">
+                    <strong><i class="fas fa-file-invoice me-1"></i>Factura Electrónica ARCA:</strong>
+                    Comp. ${ptoVta}-${cbtNro} | CAE: <strong>${venta.arcaData.CAE}</strong>
+                </div>
+            `;
+        }
+
+        const pagos = venta.pagos || {};
+        bodyEl.innerHTML = `
+            <div class="row mb-3">
+                <div class="col-md-7">
+                    <div class="small text-muted fw-bold text-uppercase">Cliente</div>
+                    <div class="fw-semibold mb-2">${venta.cliente?.nombre || 'Consumidor Final'}</div>
+                    <div class="small text-muted fw-bold text-uppercase">Fecha y Hora</div>
+                    <div class="mb-2">${venta.timestamp || venta.fecha || '-'}</div>
+                    <div class="small text-muted fw-bold text-uppercase">Vendedor</div>
+                    <div>${venta.vendedor?.nombre || venta.vendedor?.email || 'No especificado'}</div>
+                </div>
+                <div class="col-md-5 text-md-end">
+                    <div class="small text-muted fw-bold text-uppercase">Total Venta</div>
+                    <h3 class="text-primary fw-bold mb-1">${formatCurrency(venta.total || 0)}</h3>
+                    ${estadoBadge}
+                </div>
+            </div>
+            <hr>
+            <h6 class="fw-bold small text-uppercase text-muted mb-2"><i class="fas fa-boxes me-1"></i>Productos del Ticket</h6>
+            <ul class="list-group list-group-flush border rounded-3 mb-3">${productosHtml}</ul>
+            <h6 class="fw-bold small text-uppercase text-muted mb-2"><i class="fas fa-money-bill-wave me-1"></i>Desglose de Pagos</h6>
+            <div class="row bg-light py-2 px-2 rounded-3 mx-0 small">
+                <div class="col-6">Contado:</div><div class="col-6 text-end fw-bold">${formatCurrency(pagos.contado || 0)}</div>
+                <div class="col-6">Transferencia:</div><div class="col-6 text-end fw-bold">${formatCurrency(pagos.transferencia || 0)}</div>
+                <div class="col-6">Débito:</div><div class="col-6 text-end fw-bold">${formatCurrency(pagos.debito || 0)}</div>
+                <div class="col-6">Crédito:</div><div class="col-6 text-end fw-bold">${formatCurrency(pagos.credito || 0)}</div>
+                ${(pagos.a_cuenta || 0) > 0 ? `<div class="col-6 text-warning-emphasis fw-bold">A Cuenta (Fiado):</div><div class="col-6 text-end fw-bold text-warning-emphasis">${formatCurrency(pagos.a_cuenta)}</div>` : ''}
+            </div>
+            ${afipHtml}
+        `;
+
+        actionsEl.innerHTML = `
+            <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-3 fw-bold" id="btn-hist-ticket-pdf">
+                <i class="fas fa-file-pdf me-1"></i>Ver PDF (A4)
+            </button>
+            <button type="button" class="btn btn-outline-dark btn-sm rounded-pill px-3 fw-bold" id="btn-hist-ticket-thermal">
+                <i class="fas fa-print me-1"></i>Imprimir Ticket
+            </button>
+        `;
+
+        actionsEl.querySelector('#btn-hist-ticket-pdf').onclick = async () => {
+            const { generatePDF } = await import('../utils.js');
+            generatePDF(venta.ticketId, venta);
+        };
+        actionsEl.querySelector('#btn-hist-ticket-thermal').onclick = async () => {
+            const { printThermalTicket } = await import('../utils.js');
+            printThermalTicket(venta.ticketId, venta);
+        };
+    } catch (err) {
+        console.error('Error al cargar detalle del ticket desde historial:', err);
+        bodyEl.innerHTML = '<div class="alert alert-danger mb-0">Ocurrió un error al consultar el ticket.</div>';
     }
 }
 

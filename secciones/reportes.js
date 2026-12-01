@@ -514,18 +514,46 @@ async function anularVenta(ventaId) {
 
                 const productosParaActualizar = [];
                 for (const productoVendido of ventaData.productos) {
-                    if (productoVendido.isGeneric) continue;
+                    if (productoVendido.isGeneric || productoVendido.isDeuda) continue;
                     const productoRef = doc(db, 'productos', productoVendido.id);
                     const productoDoc = await transaction.get(productoRef);
                     if (productoDoc.exists()) {
-                        const stockActual = productoDoc.data().stock;
-                        const nuevoStock = stockActual + productoVendido.cantidad;
-                        productosParaActualizar.push({ ref: productoRef, stock: nuevoStock });
+                        const stockActual = productoDoc.data().stock || 0;
+                        const cantDev = Number(productoVendido.cantidad) || 0;
+                        const nuevoStock = stockActual + cantDev;
+                        productosParaActualizar.push({
+                            ref: productoRef,
+                            id: productoVendido.id,
+                            nombre: productoVendido.nombre || productoDoc.data().nombre || 'Producto',
+                            cantidad: cantDev,
+                            precio: Number(productoVendido.precio) || 0,
+                            stock: nuevoStock
+                        });
                     }
                 }
 
+                const usuarioAnulacion = auth.currentUser?.email || 'Sistema';
+                const nombreUsuarioAnulacion = auth.currentUser?.displayName || usuarioAnulacion.split('@')[0];
+                const avatarAnulacion = auth.currentUser?.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(nombreUsuarioAnulacion)}&background=random`;
+
                 for (const producto of productosParaActualizar) {
                     transaction.update(producto.ref, { stock: producto.stock });
+                    const logDevRef = doc(collection(db, 'productos_logs'));
+                    transaction.set(logDevRef, {
+                        productoId: producto.id,
+                        productoNombre: producto.nombre,
+                        accion: 'devolución',
+                        detalles: `Anulación Ticket #${ventaData.ticketId || ''} | Cliente: ${ventaData.cliente?.nombre || 'Consumidor Final'} | Devueltas +${producto.cantidad} u.`,
+                        deltaStock: producto.cantidad,
+                        stockResultante: producto.stock,
+                        ticketId: ventaData.ticketId || null,
+                        clienteNombre: ventaData.cliente?.nombre || 'Consumidor Final',
+                        precioUnitario: producto.precio,
+                        usuario: usuarioAnulacion,
+                        userName: nombreUsuarioAnulacion,
+                        userAvatar: avatarAnulacion,
+                        fecha: new Date()
+                    });
                 }
 
                 // Si la venta tenía pago A Cuenta (Fiado), restamos la deuda al cliente

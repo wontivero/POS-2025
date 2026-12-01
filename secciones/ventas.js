@@ -1304,6 +1304,48 @@ async function finalizarVenta() {
             const newVentaRef = doc(collection(db, 'ventas'));
             transaction.set(newVentaRef, nuevaVenta);
 
+            // Registrar movimientos Kardex en productos_logs (en la misma transacción, 0 lecturas extra)
+            const stockResultanteMap = new Map();
+            itemsNoGenericos.forEach((item, index) => {
+                const pUpdate = productsToUpdate[index];
+                if (pUpdate) {
+                    const pid = item.parentId || item.id;
+                    stockResultanteMap.set(pid, pUpdate.newData.stock);
+                }
+            });
+            const vendedorEmailLog = vendedorInfo.email || 'Sistema';
+            const vendedorNombreLog = vendedorInfo.nombre || vendedorEmailLog.split('@')[0];
+            const vendedorAvatarLog = vendedorProfile?.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(vendedorNombreLog)}&background=random`;
+            const cliNombreLog = clienteSeleccionado?.nombre || 'Consumidor Final';
+
+            nuevaVenta.productos.forEach(item => {
+                if (item.isDeuda || item.isGeneric) return;
+                const prodIdReal = item.id;
+                if (!prodIdReal) return;
+                const logRef = doc(collection(db, 'productos_logs'));
+                const cantVendida = Number(item.cantidad) || 1;
+                const precioUnit = Number(item.precio) || 0;
+                const varTag = item.isVariant && item.varianteCodigo ? ` [Var: ${item.varianteCodigo}]` : '';
+                const logPayload = {
+                    productoId: prodIdReal,
+                    productoNombre: item.nombre || 'Producto',
+                    accion: 'venta',
+                    detalles: `Ticket #${ticketNumber} | Cliente: ${cliNombreLog} | ${cantVendida} x ${formatCurrency(precioUnit)}${varTag}`,
+                    deltaStock: -cantVendida,
+                    ticketId: ticketNumber,
+                    clienteNombre: cliNombreLog,
+                    precioUnitario: precioUnit,
+                    usuario: vendedorEmailLog,
+                    userName: vendedorNombreLog,
+                    userAvatar: vendedorAvatarLog,
+                    fecha: new Date()
+                };
+                if (stockResultanteMap.has(prodIdReal)) {
+                    logPayload.stockResultante = stockResultanteMap.get(prodIdReal);
+                }
+                transaction.set(logRef, logPayload);
+            });
+
             // Si se cobró deuda previa de cuenta corriente, registramos el movimiento de abono
             if (montoDeudaCobrada > 0) {
                 const movAbonoRef = doc(collection(db, 'cuentas_corrientes_movimientos'));

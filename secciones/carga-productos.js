@@ -1412,16 +1412,22 @@ async function guardarTodoEnBD() {
             batch.set(docRef, productoData, { merge: true });
 
             const logRef = doc(collection(db, 'productos_logs'));
-            batch.set(logRef, {
+            const logCargaPayload = {
                 productoId: p.status === 'editar' ? p.id : docRef.id,
                 productoNombre: p.nombre,
                 accion: actionType,
                 detalles: detailsMsg,
+                stockResultante: Number(p.stock) || 0,
+                precioUnitario: Number(p.venta) || 0,
                 usuario: userEmail,
                 userName: userName,
                 userAvatar: userAvatar,
                 fecha: new Date()
-            });
+            };
+            if (p.status !== 'editar' && (Number(p.stock) || 0) > 0) {
+                logCargaPayload.deltaStock = Number(p.stock);
+            }
+            batch.set(logRef, logCargaPayload);
 
             // Recolectamos las categorías para asegurar que existan
             if (p.marca) nuevasCategorias.marcas.add(p.marca);

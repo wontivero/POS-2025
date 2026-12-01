@@ -575,16 +575,23 @@ async function guardarActualizacion() {
         let logProductName = activeProduct.nombre;
         let logDetails = `Suma Stock: ${sumStock >= 0 ? '+' : ''}${sumStock}. Venta: ${formatCurrency(nVenta)}`;
 
+        let stockFinalLog = (parseInt(activeProduct.stock) || 0) + sumStock;
         if (activeProduct.isVariant) {
             const fullProduct = getProductos().find(p => p.id === activeProduct.parentId);
             const variant = fullProduct.variantes.find(v => v.codigo === activeProduct.varianteCodigo);
             if (fullProduct && variant) {
                 logProductName = fullProduct.nombre; // Usamos el nombre del producto padre para el título del log
                 logDetails = `Variante: ${variant.nombre} | Suma Stock: ${sumStock >= 0 ? '+' : ''}${sumStock} | Venta: ${formatCurrency(nVenta)}`;
+                stockFinalLog = fullProduct.variantes.reduce((acc, v) => acc + (parseInt(v.stock) || 0), 0);
             }
         }
         
-        await logProducto(activeProduct.parentId, logProductName, 'ingreso express', logDetails);
+        const extraLogRec = {
+            stockResultante: stockFinalLog,
+            precioUnitario: nVenta
+        };
+        if (sumStock !== 0) extraLogRec.deltaStock = sumStock;
+        await logProducto(activeProduct.parentId, logProductName, 'ingreso express', logDetails, extraLogRec);
 
         showToast('Producto actualizado correctamente', 'fa-check', '#198754');
         limpiarPantalla();

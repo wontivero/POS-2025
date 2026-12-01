@@ -31,17 +31,24 @@ let logoCache = {
 };
 
 /**
- * Registra en el historial cualquier cambio realizado sobre un producto.
+ * Registra en el historial cualquier cambio o movimiento de stock realizado sobre un producto.
+ * @param {string} productoId
+ * @param {string} productoNombre
+ * @param {string} accion - 'creación' | 'edición' | 'eliminación' | 'venta' | 'devolución' | 'ingreso express' | 'actualización masiva'
+ * @param {string} detalles
+ * @param {object} [extraData={}] - Campos estructurados opcionales (deltaStock, stockResultante, ticketId, clienteNombre, precioUnitario, usuarioOverride, userNameOverride)
  */
-export const logProducto = async (productoId, productoNombre, accion, detalles) => {
+export const logProducto = async (productoId, productoNombre, accion, detalles, extraData = {}) => {
     try {
         const { getAuth } = await import("https://www.gstatic.com/firebasejs/9.6.1/firebase-auth.js");
         const auth = getAuth();
         const user = auth.currentUser;
-        const userEmail = user ? user.email : 'Sistema';
-        const userName = user && user.displayName ? user.displayName : userEmail.split('@')[0];
-        const userAvatar = user && user.photoURL ? user.photoURL : `https://ui-avatars.com/api/?name=${userName}&background=random`;
-        
+        const userEmail = extraData.usuarioOverride || (user ? user.email : 'Sistema');
+        const userName = extraData.userNameOverride || (user && user.displayName ? user.displayName : userEmail.split('@')[0]);
+        const userAvatar = extraData.userAvatarOverride || (user && user.photoURL ? user.photoURL : `https://ui-avatars.com/api/?name=${userName}&background=random`);
+
+        const { usuarioOverride, userNameOverride, userAvatarOverride, ...cleanExtra } = extraData || {};
+
         const logData = {
             productoId: productoId || 'Desconocido',
             productoNombre: productoNombre || 'Desconocido',
@@ -50,7 +57,8 @@ export const logProducto = async (productoId, productoNombre, accion, detalles) 
             usuario: userEmail,
             userName: userName,
             userAvatar: userAvatar,
-            fecha: new Date()
+            fecha: new Date(),
+            ...cleanExtra
         };
         await addDoc(collection(db, 'productos_logs'), logData);
     } catch (e) {
