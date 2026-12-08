@@ -1839,6 +1839,36 @@ export function normalizeString(str) {
     return str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
+/**
+ * Evalúa si un producto coincide con una búsqueda multi-palabra normalizada (sin tildes ni distinción de mayúsculas)
+ * combinando nombre, marca, código, color, rubro y variantes.
+ */
+export function matchesProductSearch(producto, rawQuery) {
+    const queryNorm = normalizeString(String(rawQuery || '').trim());
+    if (!queryNorm) return true;
+    const searchTerms = queryNorm.split(/\s+/).filter(Boolean);
+    if (searchTerms.length === 0) return true;
+
+    const parts = [
+        producto.nombre || producto.nombre_lowercase || '',
+        producto.codigo || '',
+        producto.codigoBarras || '',
+        producto.marca || '',
+        producto.color || '',
+        producto.rubro || ''
+    ];
+
+    if (producto.tieneVariantes && Array.isArray(producto.variantes)) {
+        producto.variantes.forEach(v => {
+            if (v.codigo) parts.push(v.codigo);
+            if (v.nombre) parts.push(v.nombre);
+        });
+    }
+
+    const searchableNorm = normalizeString(parts.join(' '));
+    return searchTerms.every(term => searchableNorm.includes(term));
+}
+
 // =========================================================================
 // --- INTEGRACIÓN ARCA (PADRÓN A5/A13 Y FACTURACIÓN ELECTRÓNICA) ---
 // =========================================================================

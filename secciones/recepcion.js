@@ -6,6 +6,9 @@ import { getActiveUserProfile } from '../app.js';
 import { formatCurrency, roundUpToNearest50, showToast, showConfirmationModal, normalizeString, capitalizeFirstLetter, populateRubroSelect, promptCrearNuevoRubro, populateMarcaSelect, promptCrearNuevaMarca } from '../utils.js';
 
 let productosPlanos = [];
+let barcodeMapRecepcion = new Map();
+let searchDebounceRecepcion = null;
+const MAX_DROPDOWN_RESULTS_RECEPCION = 30;
 let activeProduct = null;
 let previousProductIds = new Set();
 let selectedIndex = -1;
@@ -28,10 +31,27 @@ let inputHistorialSearch;
 
 function aplanarProductos(lista) {
     let planos = [];
+    barcodeMapRecepcion = new Map();
+
+    const indexar = (item) => {
+        item._searchStr = normalizeString([
+            item.nombre || '',
+            item.codigo || '',
+            item.marca || '',
+            item.color || '',
+            item.rubro || ''
+        ].join(' '));
+        const cod = String(item.codigo || '').trim().toLowerCase();
+        if (cod && cod !== 'varios') {
+            barcodeMapRecepcion.set(cod, item);
+        }
+        planos.push(item);
+    };
+
     lista.forEach(p => {
         if (p.tieneVariantes && p.variantes && p.variantes.length > 0) {
             p.variantes.forEach(v => {
-                planos.push({
+                indexar({
                     ...p,
                     id: `${p.id}_${v.codigo}`,
                     parentId: p.id,
@@ -45,7 +65,7 @@ function aplanarProductos(lista) {
                 });
             });
         } else {
-            planos.push({ ...p, parentId: p.id, isVariant: false });
+            indexar({ ...p, parentId: p.id, isVariant: false });
         }
     });
     return planos;
@@ -268,7 +288,23 @@ function initLogsListener() {
 
 function handleSearchInput(e) {
     selectedIndex = -1;
-    const userInput = e.target.value.toLowerCase().trim();
+    const rawValue = e.target.value.trim();
+
+    if (searchDebounceRecepcion) clearTimeout(searchDebounceRecepcion);
+
+    if (rawValue.length < 2) {
+        searchResults.innerHTML = '';
+        searchResults.style.display = 'none';
+        return;
+    }
+
+    searchDebounceRecepcion = setTimeout(() => {
+        renderSearchDropdownRecepcion(rawValue);
+    }, 90);
+}
+
+function renderSearchDropdownRecepcion(rawValue) {
+    const userInput = normalizeString(rawValue);
     searchResults.innerHTML = '';
 
     if (userInput.length < 2) {
@@ -276,14 +312,25 @@ function handleSearchInput(e) {
         return;
     }
 
-    const searchTerms = userInput.split(' ').filter(t => t.length > 0);
-    
-    const matches = productosPlanos.filter(p => {
-        const searchable = [p.nombre, p.codigo, p.marca, p.color].join(' ').toLowerCase();
-        return searchTerms.every(term => searchable.includes(term));
-    });
+    const searchTerms = userInput.split(/\s+/).filter(t => t.length > 0);
+    const matches = [];
+    let totalMatches = 0;
+
+    for (let i = 0; i < productosPlanos.length; i++) {
+        const p = productosPlanos[i];
+        const s = p._searchStr || '';
+        let ok = true;
+        for (let t = 0; t < searchTerms.length; t++) {
+            if (!s.includes(searchTerms[t])) { ok = false; break; }
+        }
+        if (ok) {
+            totalMatches++;
+            if (matches.length < MAX_DROPDOWN_RESULTS_RECEPCION) matches.push(p);
+        }
+    }
 
     if (matches.length > 0) {
+        const fragment = document.createDocumentFragment();
         matches.forEach(producto => {
             const item = document.createElement('a');
             item.href = '#';
@@ -317,15 +364,22 @@ function handleSearchInput(e) {
                 searchInput.value = '';
             });
 
-            searchResults.appendChild(item);
+            fragment.appendChild(item);
         });
+        if (totalMatches > MAX_DROPDOWN_RESULTS_RECEPCION) {
+            const moreEl = document.createElement('div');
+            moreEl.className = 'list-group-item text-center small text-muted bg-light py-1';
+            moreEl.textContent = `Mostrando ${MAX_DROPDOWN_RESULTS_RECEPCION} de ${totalMatches} coincidencias — seguí escribiendo para afinar`;
+            fragment.appendChild(moreEl);
+        }
+        searchResults.appendChild(fragment);
         searchResults.style.display = 'block';
     } else {
         searchResults.innerHTML = `
             <div class="list-group-item text-center p-3 text-muted">
                 <p class="mb-2">No se encontraron productos.</p>
                 <button class="btn btn-sm btn-outline-primary" id="btnRecepcionCrearNuevo">
-                    <i class="fas fa-plus-circle me-1"></i>Crear "${userInput}"
+                    <i class="fas fa-plus-circle me-1"></i>Crear "${rawValue}"
                 </button>
             </div>
         `;
@@ -336,7 +390,7 @@ function handleSearchInput(e) {
             btnCrear.addEventListener('click', async () => {
                 searchResults.style.display = 'none';
                 const productosModule = await import('./productos.js');
-                productosModule.abrirProductoModal('duplicar', { codigo: userInput, nombre: '', marca: '', rubro: '', costo: 0, venta: 0, stock: 0, stockMinimo: 0, publicarEnWeb: false });
+                productosModule.abrirProductoModal('duplicar', { codigo: rawValue, nombre: '', marca: '', rubro: '', costo: 0, venta: 0, stock: 0, stockMinimo: 0, publicarEnWeb: false });
                 limpiarPantalla();
             });
         }
@@ -368,7 +422,13 @@ async function handleSearchKeydown(e) {
     if (e.key !== 'Enter') return;
     e.preventDefault();
 
-    const term = searchInput.value.trim().toLowerCase();
+    if (searchDebounceRecepcion) {
+        clearTimeout(searchDebounceRecepcion);
+        searchDebounceRecepcion = null;
+    }
+
+    const rawTerm = searchInput.value.trim();
+    const term = rawTerm.toLowerCase();
     if (!term) return;
 
     // 1. Verificar si hay un item seleccionado con las flechas en el dropdown
@@ -381,13 +441,18 @@ async function handleSearchKeydown(e) {
         return;
     }
 
-    // 2. Coincidencia Exacta por Código de Barras
-    const exactMatch = productosPlanos.find(p => (p.codigo || '').toLowerCase() === term);
+    // 2. Coincidencia Exacta por Código de Barras en O(1) (< 0.01ms)
+    const exactMatch = barcodeMapRecepcion.get(term);
     if (exactMatch) {
         cargarProductoEnTarjeta(exactMatch);
         searchResults.style.display = 'none';
         searchInput.value = '';
         return;
+    }
+
+    // Si apretó Enter antes del debounce, renderizamos el dropdown ahora
+    if (rawTerm.length >= 2 && searchResults.style.display === 'none') {
+        renderSearchDropdownRecepcion(rawTerm);
     }
 
     // 3. Si solo quedó un resultado visible en la lista, lo seleccionamos

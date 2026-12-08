@@ -2,7 +2,7 @@
 import { getFirestore, collection, query, where, getDocs, doc, updateDoc } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore.js";
 import { db } from '../firebase.js';
 import { getProductos, getRubros, getMarcas } from './dataManager.js';
-import { showAlertModal, showToast, formatMoney } from '../utils.js';
+import { showAlertModal, showToast, formatMoney, normalizeString, matchesProductSearch } from '../utils.js';
 
 // --- CONFIGURACIÓN DE CACHÉ DE VENTAS (12 HORAS) ---
 const CACHE_KEY_PREFIX = 'pos2025_compras_sales_v2_';
@@ -855,21 +855,17 @@ function filtrarYRenderizarTabla(resetPage = false) {
             if (!(p.isTopSeller && (p.diasCobertura <= 10 || p.stockActual <= p.stockMinimo))) return false;
         }
 
-        // Filtro texto
-        const coincideTexto = !queryTexto || 
-            (p.nombre && p.nombre.toLowerCase().includes(queryTexto)) ||
-            (p.codigoBarras && p.codigoBarras.includes(queryTexto)) ||
-            (p.codigo && p.codigo.includes(queryTexto)) ||
-            (p.marca && p.marca.toLowerCase().includes(queryTexto));
+        // Filtro texto multi-palabra normalizado (nombre + marca + código + rubro)
+        const coincideTexto = matchesProductSearch(p, queryTexto);
 
         // Filtro urgencia dropdown
         const coincideUrgencia = (urgenciaVal === 'todos') || (p.nivelUrgencia === urgenciaVal);
 
-        // Filtro rubro dropdown
-        const coincideRubro = (rubroVal === 'todos') || (p.rubro === rubroVal);
+        // Filtro rubro dropdown (normalizado)
+        const coincideRubro = (rubroVal === 'todos') || (normalizeString(p.rubro || '') === normalizeString(rubroVal));
 
-        // Filtro marca dropdown
-        const coincideMarca = (marcaVal === 'todos') || (p.marca === marcaVal);
+        // Filtro marca dropdown (normalizado)
+        const coincideMarca = (marcaVal === 'todos') || (normalizeString(p.marca || '') === normalizeString(marcaVal));
 
         return coincideTexto && coincideUrgencia && coincideRubro && coincideMarca;
     });

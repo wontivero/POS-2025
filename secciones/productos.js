@@ -10,6 +10,7 @@ const db = getFirestore();
 // --- Estado de la Sección de Productos ---
 let listaCompletaProductos = [];
 let productosFiltradosActuales = [];
+let searchDebounceProductos = null;
 let currentSortColumn = 'nombre';
 let currentSortDirection = 'asc';
 
@@ -351,31 +352,28 @@ function aplicarFiltrosYRenderizar() {
         expandedProducts.clear();
     }
     if (filtroProductos && filtroProductos.value.trim() !== '') {
-        const userInput = filtroProductos.value.toLowerCase().trim();
-        const searchTerms = userInput.split(' ').filter(term => term.length > 0);
+        const userInput = normalizeString(filtroProductos.value.trim());
+        const searchTerms = userInput.split(/\s+/).filter(term => term.length > 0);
         if (searchTerms.length > 0) {
             // Obtenemos los IDs de los productos padre que coinciden
             const matchingParentIds = new Set();
             listaCompletaProductos.forEach(p => {
-                // --- INICIO DE LA CORRECCIÓN ---
-                // Unimos la información del padre y de las variantes en una sola cadena de texto para la búsqueda.
-                let searchableString = [p.nombre_lowercase, p.codigo, p.marca, p.color, p.rubro].join(' ').toLowerCase();
+                let searchableString = p._searchStr || normalizeString([p.nombre || p.nombre_lowercase || '', p.codigo || '', p.marca || '', p.color || '', p.rubro || ''].join(' '));
                 let variantMatch = false;
 
                 if (p.tieneVariantes && p.variantes) {
-                    const variantsSearchableString = p.variantes.map(v => `${v.codigo} ${v.nombre}`).join(' ').toLowerCase();
-                    // Verificamos si algún término de búsqueda está en las variantes para saber si debemos expandir.
+                    const variantsSearchableString = p._variantsSearchStr || normalizeString(p.variantes.map(v => `${v.codigo || ''} ${v.nombre || ''}`).join(' '));
                     if (searchTerms.some(term => variantsSearchableString.includes(term))) {
                         variantMatch = true;
                     }
-                    searchableString += ' ' + variantsSearchableString;
+                    if (!p._searchStr) searchableString += ' ' + variantsSearchableString;
                 }
 
-                // Ahora buscamos en la cadena de texto unificada.
+                // Ahora buscamos en la cadena de texto unificada pre-normalizada.
                 if (searchTerms.every(term => searchableString.includes(term))) {
-                   matchingParentIds.add(p.id);
+                    matchingParentIds.add(p.id);
                     if (variantMatch) {
-                        expandedProducts.add(p.id); // Si hubo coincidencia en variantes, expandimos.
+                        expandedProducts.add(p.id);
                     }
                 }
             });
@@ -2840,7 +2838,14 @@ function init() {
         actualizarBadgeAlertasMarcas();
     };
     const actualizarTablaProductos = () => {
-        listaCompletaProductos = getProductos();
+        listaCompletaProductos = getProductos().map(p => {
+            const variantsStr = (p.tieneVariantes && p.variantes)
+                ? normalizeString(p.variantes.map(v => `${v.codigo || ''} ${v.nombre || ''}`).join(' '))
+                : '';
+            p._variantsSearchStr = variantsStr;
+            p._searchStr = normalizeString([p.nombre || p.nombre_lowercase || '', p.codigo || '', p.marca || '', p.color || '', p.rubro || ''].join(' ')) + (variantsStr ? ' ' + variantsStr : '');
+            return p;
+        });
         actualizarDatalists();
         aplicarFiltrosYRenderizar();
     };
@@ -3042,7 +3047,22 @@ function init() {
         });
     }
     if (tablaProductosHead) tablaProductosHead.addEventListener('click', handleSort);
-    if (filtroProductos) filtroProductos.addEventListener('input', aplicarFiltrosYRenderizar);
+    if (filtroProductos) {
+        filtroProductos.addEventListener('input', () => {
+            if (searchDebounceProductos) clearTimeout(searchDebounceProductos);
+            searchDebounceProductos = setTimeout(aplicarFiltrosYRenderizar, 150);
+        });
+        filtroProductos.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                if (searchDebounceProductos) {
+                    clearTimeout(searchDebounceProductos);
+                    searchDebounceProductos = null;
+                }
+                aplicarFiltrosYRenderizar();
+            }
+        });
+    }
     if (filtroMarca) filtroMarca.addEventListener('change', aplicarFiltrosYRenderizar);
     if (filtroColor) filtroColor.addEventListener('input', aplicarFiltrosYRenderizar);
     if (filtroRubro) filtroRubro.addEventListener('change', aplicarFiltrosYRenderizar);

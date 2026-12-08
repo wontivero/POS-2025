@@ -1,7 +1,7 @@
 // secciones/ventas.js
 import { haySesionActiva, getSesionActivaId, verificarEstadoCaja } from './caja.js';
 import { getFirestore, collection, onSnapshot, query, orderBy, runTransaction, doc, updateDoc, serverTimestamp, getDoc, increment } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore.js";
-import { getCollection, saveDocument, formatCurrency, getTodayDate, updateDocument, deleteDocument, getFormattedDateTime, generatePDF, printThermalTicket, showAlertModal, showConfirmationModal, facturarEnArca, marcarVentaFacturada, showToast, consultarPadronArca, CONDICIONES_IVA_ARCA } from '../utils.js';
+import { getCollection, saveDocument, formatCurrency, getTodayDate, updateDocument, deleteDocument, getFormattedDateTime, generatePDF, printThermalTicket, showAlertModal, showConfirmationModal, facturarEnArca, marcarVentaFacturada, showToast, consultarPadronArca, CONDICIONES_IVA_ARCA, normalizeString } from '../utils.js';
 import { getProductos, getAppConfig, getClientes } from './dataManager.js'; // <-- Importamos getClientes
 import { getActiveUserProfile } from '../userSession.js';
 
@@ -10,6 +10,9 @@ const db = getFirestore();
 // --- Estado de la Sección de Ventas ---
 let productos = [];
 let productosPlanos = []; // Caché aplanado para buscar variantes rápidamente
+let barcodeMapVentas = new Map(); // Índice O(1) para escaneo instantáneo con lectora de códigos de barras
+let searchDebounceVentas = null;
+const MAX_DROPDOWN_RESULTS_VENTAS = 30;
 let clientes = [];
 let ticket = [];
 let totalVentaBase = 0;
@@ -93,10 +96,27 @@ function startVentaExitosaCountdown() {
  */
 function aplanarProductos(lista) {
     let planos = [];
+    barcodeMapVentas = new Map();
+
+    const indexar = (item) => {
+        item._searchStr = normalizeString([
+            item.nombre || '',
+            item.codigo || '',
+            item.marca || '',
+            item.color || '',
+            item.rubro || ''
+        ].join(' '));
+        const cod = String(item.codigo || '').trim().toLowerCase();
+        if (cod && cod !== 'varios') {
+            barcodeMapVentas.set(cod, item);
+        }
+        planos.push(item);
+    };
+
     lista.forEach(p => {
         if (p.tieneVariantes && p.variantes && p.variantes.length > 0) {
             p.variantes.forEach(v => {
-                planos.push({
+                indexar({
                     ...p,
                     id: `${p.id}_${v.codigo}`, // ID virtual único para el ticket
                     parentId: p.id,
@@ -110,7 +130,7 @@ function aplanarProductos(lista) {
                 });
             });
         } else {
-            planos.push(p);
+            indexar({ ...p });
         }
     });
     return planos;
@@ -511,66 +531,85 @@ function checkFinalizarVenta() {
 
 function handleSearch(e) {
     selectedIndex = -1;
-    const userInput = e.target.value.toLowerCase();
+    const rawValue = e.target.value.trim();
+
+    if (searchDebounceVentas) clearTimeout(searchDebounceVentas);
+
+    if (rawValue.length < 2) {
+        searchResults.innerHTML = '';
+        return;
+    }
+
+    // Debounce de 90ms: ignora los 12 eventos intermedios de la lectora de código de barras antes del Enter
+    searchDebounceVentas = setTimeout(() => {
+        renderSearchDropdownVentas(rawValue);
+    }, 90);
+}
+
+function renderSearchDropdownVentas(rawValue) {
+    const userInput = normalizeString(rawValue);
     searchResults.innerHTML = '';
 
     if (userInput.length < 2) return;
 
-    // 1. Dividimos la búsqueda en palabras clave individuales.
-    const searchTerms = userInput.split(' ').filter(term => term.trim().length > 0);
-
+    const searchTerms = userInput.split(/\s+/).filter(term => term.length > 0);
     if (searchTerms.length === 0) return;
 
-    // 2. Filtramos los productos.
-    const filteredProducts = productosPlanos.filter(p => {
-        // 3. Creamos un único texto de búsqueda combinando los campos relevantes.
-        const searchableString = [
-            p.nombre,
-            p.codigo,
-            p.marca,
-            p.color // <-- Añadimos el color a los campos de búsqueda
-        ].join(' ').toLowerCase();
+    const filteredProducts = [];
+    let totalMatches = 0;
 
-        // 4. Verificamos que TODAS las palabras clave estén en el texto del producto.
-        return searchTerms.every(term => searchableString.includes(term));
-    });
+    for (let i = 0; i < productosPlanos.length; i++) {
+        const p = productosPlanos[i];
+        const s = p._searchStr || '';
+        let match = true;
+        for (let t = 0; t < searchTerms.length; t++) {
+            if (!s.includes(searchTerms[t])) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            totalMatches++;
+            if (filteredProducts.length < MAX_DROPDOWN_RESULTS_VENTAS) {
+                filteredProducts.push(p);
+            }
+        }
+    }
 
-    // 5. Mostramos los resultados con el nuevo formato.
     if (filteredProducts.length > 0) {
+        const fragment = document.createDocumentFragment();
         filteredProducts.forEach(producto => {
             const resultItem = document.createElement('a');
             resultItem.href = '#';
             resultItem.className = 'list-group-item list-group-item-action';
 
-            // --- INICIO DE LA NUEVA LÓGICA DE VISUALIZACIÓN ---
-            // Construimos dinámicamente los detalles (marca y color).
             let detalles = [];
-            if (producto.marca) {
-                detalles.push(producto.marca.toUpperCase());
-            }
-            if (producto.color) {
-                detalles.push(producto.color);
-            }
-
-            // Unimos los detalles con un guion si ambos existen.
+            if (producto.marca) detalles.push(producto.marca.toUpperCase());
+            if (producto.color) detalles.push(producto.color);
             const detallesTexto = detalles.join(' - ');
-            // --- FIN DE LA NUEVA LÓGICA DE VISUALIZACIÓN ---
 
-            // --- INICIO: Indicador visual de stock bajo o nulo ---
             let stockIndicator = '';
             if (producto.stock <= 0) {
                 stockIndicator = ` <span class="badge bg-danger rounded-pill" title="Sin stock"><i class="fas fa-times-circle"></i></span>`;
             } else if (producto.stockMinimo > 0 && producto.stock <= producto.stockMinimo) {
                 stockIndicator = ` <span class="badge bg-warning rounded-pill" title="Stock bajo"><i class="fas fa-exclamation-triangle"></i></span>`;
             }
-            // --- FIN: Indicador visual de stock ---
 
             const cloudIcon = producto.publicarEnWeb ? '<i class="fas fa-cloud text-primary ms-1 me-1" title="Sincronizado con Tiendanube"></i>' : '';
 
             resultItem.innerHTML = `<span class="fw-bold">${producto.nombre}</span>${cloudIcon}(${producto.codigo || 'S/C'}) [${detallesTexto}] - <span class="fw-bold text-primary">${formatCurrency(producto.venta)}</span> - Stock: ${producto.stock || 0}${stockIndicator}`;
             resultItem.dataset.id = producto.id;
-            searchResults.appendChild(resultItem);
+            fragment.appendChild(resultItem);
         });
+
+        if (totalMatches > MAX_DROPDOWN_RESULTS_VENTAS) {
+            const moreNotice = document.createElement('div');
+            moreNotice.className = 'list-group-item text-center small text-muted bg-light py-1';
+            moreNotice.textContent = `Mostrando ${MAX_DROPDOWN_RESULTS_VENTAS} de ${totalMatches} coincidencias — seguí escribiendo para afinar`;
+            fragment.appendChild(moreNotice);
+        }
+
+        searchResults.appendChild(fragment);
     } else {
         searchResults.innerHTML = '<div class="list-group-item">No se encontraron productos.</div>';
     }
@@ -2566,24 +2605,33 @@ async function init() {
                 lastEnterPressTime = currentTime;
 
                 if (isSearchInput) {
-                    // --- INICIO DE LA CORRECCIÓN ---
-                    const searchTerm = productoSearch.value.trim(); // El texto en el buscador
-                    const items = searchResults.querySelectorAll('.list-group-item-action'); // Los resultados en la lista
+                    if (searchDebounceVentas) {
+                        clearTimeout(searchDebounceVentas);
+                        searchDebounceVentas = null;
+                    }
+                    const searchTerm = productoSearch.value.trim();
 
-                    // 1. Prioridad Máxima: Búsqueda por código de barras exacto.
-                    const productByBarcode = searchTerm ? productosPlanos.find(p => p.codigo === searchTerm) : null;
+                    // 1. Prioridad Máxima O(1): Búsqueda instantánea por código de barras exacto (< 0.01ms)
+                    const productByBarcode = searchTerm ? barcodeMapVentas.get(searchTerm.toLowerCase()) : null;
                     if (productByBarcode) {
                         addProductToTicket(productByBarcode.id);
-                        return; // Salimos para no continuar con las otras lógicas
+                        return;
                     }
+
+                    // Si el usuario apretó Enter muy rápido antes del debounce, renderizamos el dropdown ahora
+                    if (searchTerm.length >= 2 && searchResults.children.length === 0) {
+                        renderSearchDropdownVentas(searchTerm);
+                    }
+
+                    const items = searchResults.querySelectorAll('.list-group-item-action');
 
                     // 2. Si hay un ítem seleccionado con las flechas, lo agregamos.
                     const activeItem = searchResults.querySelector('.list-group-item-action.active');
                     if (activeItem) {
                         addProductToTicket(activeItem.dataset.id);
-                        // 3. Si NO hay selección manual, solo agregamos si la lista tiene UN ÚNICO resultado.
+                    // 3. Si NO hay selección manual y la lista tiene UN ÚNICO resultado, lo agregamos directo.
                     } else if (items.length === 1) {
-                        addProductToTicket(items[selectedIndex].dataset.id);
+                        addProductToTicket(items[0].dataset.id);
                     }
                 } else if (isQuantityInput) {
                     activeElement.blur();
