@@ -38,6 +38,7 @@ let imgModalPendingFile = null;
 let imgModalPendingEmoji = '';
 let draggedQuickCardId = null;
 let ordenVentaDiariaLocal = null;
+let billetesConteo = {};
 const MAX_DROPDOWN_V2 = 30;
 const ORDEN_VD_STORAGE_KEY = 'pos2025_orden_venta_diaria';
 
@@ -262,15 +263,19 @@ function renderQuickAccessProducts() {
         } else {
             thumbInner = `<span class="v2-quick-initials">${iniciales}</span>`;
         }
-        const stockBadgeClass = p.stock <= 0 ? 'bg-danger-subtle text-danger' : 'bg-light text-muted border';
+        const isOutOfStock = !p.isGeneric && (p.stock || 0) <= 0;
+        const stockBadgeClass = isOutOfStock ? 'bg-danger text-white' : 'bg-light text-muted border';
+        const stockLabel = p.isGeneric ? 'Genérico' : (isOutOfStock ? 'Sin stock' : `${p.stock || 0} u.`);
         const marcaHtml = p.marca
             ? `<div class="v2-quick-marca text-truncate" title="Marca: ${capitalizeFirstLetter(p.marca)}">${capitalizeFirstLetter(p.marca)}</div>`
             : '';
         const col = document.createElement('div');
         col.className = 'col-6 col-sm-4 col-lg-3';
         col.innerHTML = `
-            <div class="v2-quick-card ${stockClass} p-2 h-100 d-flex flex-column justify-content-between" data-id="${p.id}" draggable="true">
-                <div>
+            <div class="v2-quick-card ${stockClass} ${isOutOfStock ? 'v2-out-of-stock' : ''} p-2 h-100 d-flex flex-column justify-content-between" data-id="${p.id}" data-parent-id="${p.parentId || p.id}" draggable="true">
+                <span class="v2-quick-grip" title="Arrastrar para ordenar"><i class="fas fa-grip-vertical"></i></span>
+                <span class="v2-in-ticket-badge d-none"></span>
+                <div class="pe-2">
                     <div class="v2-quick-title fw-bold text-dark" title="${p.nombre}">
                         ${p.nombre}${cloudIcon}
                     </div>
@@ -281,10 +286,10 @@ function renderQuickAccessProducts() {
                         <div class="text-muted text-truncate" style="font-size: 0.67rem;" title="Código: ${p.codigo || 'S/C'}">
                             <i class="fas fa-barcode opacity-50 me-1"></i><span class="fw-semibold">${p.codigo || 'S/C'}</span>
                         </div>
-                        <div class="fw-bold text-primary lh-sm my-1" style="font-size: 0.96rem;">
-                            ${p.isGeneric ? 'Manual' : formatCurrency(p.venta)}
+                        <div class="${p.isGeneric ? 'v2-quick-price-manual' : 'v2-quick-price'} my-1">
+                            ${p.isGeneric ? 'Precio Manual' : formatCurrency(p.venta)}
                         </div>
-                        <span class="badge ${stockBadgeClass}" style="font-size: 0.64rem;">${p.stock || 0} u.</span>
+                        <span class="badge ${stockBadgeClass}" style="font-size: 0.64rem;">${stockLabel}</span>
                     </div>
                     <div class="v2-quick-thumb flex-shrink-0">
                         ${thumbInner}
@@ -300,6 +305,38 @@ function renderQuickAccessProducts() {
     elQuickProducts.innerHTML = '';
     elQuickProducts.appendChild(fragment);
     initPopoversIn(elQuickProducts);
+    syncQuickCardsTicketBadges();
+}
+
+function syncQuickCardsTicketBadges() {
+    if (!elQuickProducts) return;
+    const qtyById = new Map();
+    const qtyByParent = new Map();
+    ticket.forEach(item => {
+        if (item.isDeuda) return;
+        const q = Number(item.cantidad) || 0;
+        if (q <= 0) return;
+        qtyById.set(item.id, (qtyById.get(item.id) || 0) + q);
+        if (item.isGeneric && item.parentId) {
+            qtyByParent.set(item.parentId, (qtyByParent.get(item.parentId) || 0) + q);
+        }
+    });
+
+    elQuickProducts.querySelectorAll('.v2-quick-card').forEach(card => {
+        const id = card.dataset.id;
+        const parentId = card.dataset.parentId;
+        const qty = (qtyById.get(id) || 0) + (qtyByParent.get(parentId) || 0);
+        const badge = card.querySelector('.v2-in-ticket-badge');
+        card.classList.toggle('in-ticket', qty > 0);
+        if (badge) {
+            if (qty > 0) {
+                badge.textContent = `×${qty}`;
+                badge.classList.remove('d-none');
+            } else {
+                badge.classList.add('d-none');
+            }
+        }
+    });
 }
 
 // --- Imagen Rápida de Tarjetas de Venta Diaria ---
@@ -721,6 +758,7 @@ function renderTicket() {
         elTicketItems.innerHTML = html;
         initPopoversIn(elTicketItems);
     }
+    syncQuickCardsTicketBadges();
 
     if (elBadgeDesc) {
         if (montoDesc > 0) {
@@ -875,6 +913,32 @@ function renderHoldTabs() {
 }
 
 // --- Calculadora de Vuelto (F9) ---
+function syncBilletesUI() {
+    const cont = document.getElementById('v2-billetes-rapidos');
+    if (!cont) return;
+    cont.querySelectorAll('button[data-billete]').forEach(btn => {
+        const val = btn.dataset.billete;
+        const count = billetesConteo[val] || 0;
+        const badge = btn.querySelector('.v2-bill-badge');
+        btn.classList.toggle('active', count > 0);
+        if (badge) {
+            if (count > 0) {
+                badge.textContent = `×${count}`;
+                badge.classList.remove('d-none');
+            } else {
+                badge.classList.add('d-none');
+            }
+        }
+    });
+}
+
+function limpiarCalculadoraVuelto() {
+    billetesConteo = {};
+    if (elInputPagaCon) elInputPagaCon.value = '';
+    syncBilletesUI();
+    actualizarVueltoDisplay();
+}
+
 function actualizarVueltoDisplay() {
     if (!elVueltoDisplay || !elInputPagaCon) return;
     const pagaCon = parseFloat(elInputPagaCon.value) || 0;
@@ -1507,7 +1571,7 @@ function resetVentas2(focusSearch = true) {
     if (txtQR) txtQR.value = 0;
     if (txtCredito) txtCredito.value = 0;
     if (txtACuenta) txtACuenta.value = 0;
-    if (elInputPagaCon) elInputPagaCon.value = '';
+    limpiarCalculadoraVuelto();
     seleccionarCliente(null);
     renderTicket();
     if (focusSearch && elSearch) elSearch.focus();
@@ -1689,7 +1753,13 @@ export async function init() {
         }
         if (e.target.closest('.v2-cloud-link')) return;
         const card = e.target.closest('.v2-quick-card');
-        if (card) procesarSeleccionProducto(card.dataset.id);
+        if (card) {
+            card.classList.remove('v2-click-flash');
+            void card.offsetWidth;
+            card.classList.add('v2-click-flash');
+            setTimeout(() => card.classList.remove('v2-click-flash'), 300);
+            procesarSeleccionProducto(card.dataset.id);
+        }
     };
 
     // Drag & Drop para reordenar tarjetas de Venta Diaria (1 sola escritura en app_settings/main)
@@ -1907,13 +1977,58 @@ export async function init() {
             setTimeout(() => { elInputPagaCon?.focus(); elInputPagaCon?.select(); }, 200);
         }
     };
-    document.getElementById('v2-billetes-rapidos').onclick = (e) => {
-        const b = e.target.closest('button[data-billete]');
-        if (!b) return;
-        elInputPagaCon.value = b.dataset.billete === 'exacto' ? totalVentaBase : parseInt(b.dataset.billete);
+    const elBilletesRapidos = document.getElementById('v2-billetes-rapidos');
+    if (elBilletesRapidos) {
+        elBilletesRapidos.onclick = (e) => {
+            const b = e.target.closest('button[data-billete]');
+            if (!b) return;
+            const denom = parseInt(b.dataset.billete) || 0;
+            if (denom <= 0) return;
+            billetesConteo[denom] = (billetesConteo[denom] || 0) + 1;
+            const actual = parseFloat(elInputPagaCon.value) || 0;
+            elInputPagaCon.value = actual + denom;
+            syncBilletesUI();
+            actualizarVueltoDisplay();
+        };
+        elBilletesRapidos.oncontextmenu = (e) => {
+            const b = e.target.closest('button[data-billete]');
+            if (!b) return;
+            e.preventDefault();
+            const denom = parseInt(b.dataset.billete) || 0;
+            if (denom <= 0 || !billetesConteo[denom]) return;
+            billetesConteo[denom]--;
+            const actual = parseFloat(elInputPagaCon.value) || 0;
+            const nuevo = Math.max(0, actual - denom);
+            elInputPagaCon.value = nuevo > 0 ? nuevo : '';
+            syncBilletesUI();
+            actualizarVueltoDisplay();
+        };
+    }
+    const btnLimpiarVuelto = document.getElementById('v2-btn-limpiar-vuelto');
+    if (btnLimpiarVuelto) btnLimpiarVuelto.onclick = limpiarCalculadoraVuelto;
+
+    const btnPagaUp = document.getElementById('v2-btn-paga-up');
+    const btnPagaDown = document.getElementById('v2-btn-paga-down');
+    if (btnPagaUp) {
+        btnPagaUp.onclick = () => {
+            const actual = parseFloat(elInputPagaCon.value) || 0;
+            elInputPagaCon.value = actual + 100;
+            actualizarVueltoDisplay();
+        };
+    }
+    if (btnPagaDown) {
+        btnPagaDown.onclick = () => {
+            const actual = parseFloat(elInputPagaCon.value) || 0;
+            const nuevo = Math.max(0, actual - 100);
+            elInputPagaCon.value = nuevo > 0 ? nuevo : '';
+            actualizarVueltoDisplay();
+        };
+    }
+    elInputPagaCon.oninput = () => {
+        billetesConteo = {};
+        syncBilletesUI();
         actualizarVueltoDisplay();
     };
-    elInputPagaCon.oninput = actualizarVueltoDisplay;
     document.getElementById('v2-btn-ventas-recientes').onclick = abrirVentasRecientes;
     document.getElementById('v2-btn-crear-producto').onclick = async () => {
         const pm = await import('./productos.js');

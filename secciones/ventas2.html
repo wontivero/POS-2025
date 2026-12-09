@@ -201,24 +201,47 @@
                 <div class="v2-card p-3 border-info">
                     <div class="d-flex justify-content-between align-items-center mb-2">
                         <span class="small fw-bold text-info-emphasis text-uppercase"><i class="fas fa-calculator me-1"></i>Calculadora de Vuelto (Efectivo)</span>
-                        <button type="button" class="btn-close btn-sm" data-bs-toggle="collapse" data-bs-target="#v2-collapseVuelto"></button>
+                        <div class="d-flex align-items-center gap-2">
+                            <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 rounded-pill fw-semibold" id="v2-btn-limpiar-vuelto" title="Limpiar billetes y monto" style="font-size: 0.72rem;">
+                                <i class="fas fa-eraser me-1"></i>Limpiar
+                            </button>
+                            <button type="button" class="btn-close btn-sm" data-bs-toggle="collapse" data-bs-target="#v2-collapseVuelto"></button>
+                        </div>
                     </div>
-                    <div class="d-flex flex-wrap gap-1 mb-2" id="v2-billetes-rapidos">
-                        <button type="button" class="btn btn-sm btn-outline-success fw-bold" data-billete="exacto">Exacto</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" data-billete="1000">$1.000</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" data-billete="2000">$2.000</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" data-billete="5000">$5.000</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" data-billete="10000">$10.000</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" data-billete="20000">$20.000</button>
+                    <div class="d-flex flex-wrap gap-2 mb-3 pt-1" id="v2-billetes-rapidos">
+                        <button type="button" class="v2-bill-btn v2-bill-500" data-billete="500" title="Clic para sumar $500 (clic derecho resta)">
+                            <span>$500</span>
+                            <span class="v2-bill-badge d-none"></span>
+                        </button>
+                        <button type="button" class="v2-bill-btn v2-bill-1000" data-billete="1000" title="Clic para sumar $1.000 (clic derecho resta)">
+                            <span>$1.000</span>
+                            <span class="v2-bill-badge d-none"></span>
+                        </button>
+                        <button type="button" class="v2-bill-btn v2-bill-2000" data-billete="2000" title="Clic para sumar $2.000 (clic derecho resta)">
+                            <span>$2.000</span>
+                            <span class="v2-bill-badge d-none"></span>
+                        </button>
+                        <button type="button" class="v2-bill-btn v2-bill-10000" data-billete="10000" title="Clic para sumar $10.000 (clic derecho resta)">
+                            <span>$10.000</span>
+                            <span class="v2-bill-badge d-none"></span>
+                        </button>
+                        <button type="button" class="v2-bill-btn v2-bill-20000" data-billete="20000" title="Clic para sumar $20.000 (clic derecho resta)">
+                            <span>$20.000</span>
+                            <span class="v2-bill-badge d-none"></span>
+                        </button>
                     </div>
                     <div class="row g-2 align-items-center">
-                        <div class="col-6">
-                            <div class="input-group input-group-sm">
-                                <span class="input-group-text bg-light fw-bold">Paga con $</span>
-                                <input type="number" class="form-control fw-bold" id="v2-input-paga-con" placeholder="0" step="100">
+                        <div class="col-7">
+                            <div class="v2-paga-con-box">
+                                <span class="v2-paga-con-label">$</span>
+                                <input type="number" class="v2-paga-con-input" id="v2-input-paga-con" placeholder="0" step="100" min="0" inputmode="numeric">
+                                <div class="v2-paga-con-arrows">
+                                    <button type="button" class="v2-paga-arrow-btn" id="v2-btn-paga-up" title="Sumar $100"><i class="fas fa-chevron-up"></i></button>
+                                    <button type="button" class="v2-paga-arrow-btn" id="v2-btn-paga-down" title="Restar $100"><i class="fas fa-chevron-down"></i></button>
+                                </div>
                             </div>
                         </div>
-                        <div class="col-6 text-end">
+                        <div class="col-5 text-end">
                             <span class="small text-muted d-block">Vuelto a entregar:</span>
                             <span class="fs-5 fw-bold text-success" id="v2-vuelto-display">$0</span>
                         </div>
