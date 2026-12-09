@@ -1336,6 +1336,19 @@ form.duplicando::before {
     transform: scale(0.97);
 }
 
+#seccion-ventas2 .v2-quick-card.v2-dragging {
+    opacity: 0.45;
+    transform: scale(0.96);
+    border-style: dashed;
+}
+
+#seccion-ventas2 .v2-quick-card.v2-drag-over {
+    border: 2px dashed #0d6efd !important;
+    background: #eff6ff !important;
+    transform: scale(1.02);
+    box-shadow: 0 6px 16px rgba(13, 110, 253, 0.18);
+}
+
 #seccion-ventas2 .v2-quick-card.stock-ok { border-left-color: #198754; }
 #seccion-ventas2 .v2-quick-card.stock-warning { border-left-color: #ffc107; }
 #seccion-ventas2 .v2-quick-card.stock-danger { border-left-color: #dc3545; }
@@ -1365,8 +1378,8 @@ form.duplicando::before {
 
 #seccion-ventas2 .v2-quick-thumb {
     position: relative;
-    width: 72px;
-    height: 72px;
+    width: 68px;
+    height: 68px;
     border-radius: 0.6rem;
     background: linear-gradient(135deg, #f8fafc 0%, #eef2f6 100%);
     border: 1px solid #e2e8f0;
@@ -1374,6 +1387,17 @@ form.duplicando::before {
     align-items: center;
     justify-content: center;
     overflow: hidden;
+}
+
+@media (min-width: 1200px) {
+    #seccion-ventas2 .v2-quick-thumb {
+        width: 86px;
+        height: 86px;
+    }
+
+    #seccion-ventas2 .v2-quick-emoji {
+        font-size: 2.6rem;
+    }
 }
 
 #seccion-ventas2 .v2-quick-thumb img {

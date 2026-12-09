@@ -1,6 +1,6 @@
 // secciones/ventas2.js — Punto de Venta Profesional 2.0 (INFOTECH POS 2025)
 import { haySesionActiva, getSesionActivaId, verificarEstadoCaja } from './caja.js';
-import { getFirestore, collection, query, where, orderBy, limit, getDocs, runTransaction, doc, serverTimestamp } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore.js";
+import { getFirestore, collection, query, where, orderBy, limit, getDocs, runTransaction, doc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore.js";
 import { ref as storageRef, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-storage.js";
 import { storage } from '../firebase.js';
 import {
@@ -36,7 +36,10 @@ let ventaExitosaTimer = null;
 let imgModalProdTarget = null;
 let imgModalPendingFile = null;
 let imgModalPendingEmoji = '';
+let draggedQuickCardId = null;
+let ordenVentaDiariaLocal = null;
 const MAX_DROPDOWN_V2 = 30;
+const ORDEN_VD_STORAGE_KEY = 'pos2025_orden_venta_diaria';
 
 // --- Referencias DOM ---
 let elSearch, elSearchResults, elSearchBox, elSearchIcon, elClearSearch, elModoConsultor;
@@ -182,10 +185,57 @@ function initPopoversIn(container) {
     });
 }
 
+function getOrdenVentaDiaria() {
+    if (Array.isArray(ordenVentaDiariaLocal)) return ordenVentaDiariaLocal;
+    const fromConfig = getAppConfig()?.pos?.ordenVentaDiaria;
+    if (Array.isArray(fromConfig) && fromConfig.length > 0) {
+        ordenVentaDiariaLocal = [...fromConfig];
+        return ordenVentaDiariaLocal;
+    }
+    try {
+        const raw = localStorage.getItem(ORDEN_VD_STORAGE_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+                ordenVentaDiariaLocal = parsed;
+                return ordenVentaDiariaLocal;
+            }
+        }
+    } catch (_) {}
+    return [];
+}
+
+async function guardarOrdenVentaDiaria(nuevoOrden) {
+    ordenVentaDiariaLocal = [...nuevoOrden];
+    try {
+        localStorage.setItem(ORDEN_VD_STORAGE_KEY, JSON.stringify(ordenVentaDiariaLocal));
+    } catch (_) {}
+    try {
+        const configRef = doc(db, 'app_settings', 'main');
+        await setDoc(configRef, { pos: { ordenVentaDiaria: ordenVentaDiariaLocal } }, { merge: true });
+        showToast('Orden de Venta Diaria guardado.', 'fa-arrows-alt', '#0d6efd');
+    } catch (err) {
+        console.error('Error guardando orden de Venta Diaria:', err);
+    }
+}
+
 function renderQuickAccessProducts() {
     if (!elQuickProducts) return;
     disposePopoversIn(elQuickProducts);
     let destacados = productosPlanos.filter(p => p.isFeatured);
+
+    // Ordenar según orden personalizado (app_settings/main -> pos.ordenVentaDiaria)
+    const ordenIds = getOrdenVentaDiaria();
+    if (ordenIds.length > 0) {
+        const rankMap = new Map(ordenIds.map((id, idx) => [id, idx]));
+        destacados.sort((a, b) => {
+            const ra = rankMap.has(a.id) ? rankMap.get(a.id) : 999999;
+            const rb = rankMap.has(b.id) ? rankMap.get(b.id) : 999999;
+            if (ra !== rb) return ra - rb;
+            return (a.nombre || '').localeCompare(b.nombre || '', 'es');
+        });
+    }
+
     if (activeQuickRubro !== 'todos') {
         destacados = destacados.filter(p => normalizeString(p.rubro || '') === activeQuickRubro);
     }
@@ -219,7 +269,7 @@ function renderQuickAccessProducts() {
         const col = document.createElement('div');
         col.className = 'col-6 col-sm-4 col-lg-3';
         col.innerHTML = `
-            <div class="v2-quick-card ${stockClass} p-2 h-100 d-flex flex-column justify-content-between" data-id="${p.id}">
+            <div class="v2-quick-card ${stockClass} p-2 h-100 d-flex flex-column justify-content-between" data-id="${p.id}" draggable="true">
                 <div>
                     <div class="v2-quick-title fw-bold text-dark" title="${p.nombre}">
                         ${p.nombre}${cloudIcon}
@@ -1640,6 +1690,71 @@ export async function init() {
         if (e.target.closest('.v2-cloud-link')) return;
         const card = e.target.closest('.v2-quick-card');
         if (card) procesarSeleccionProducto(card.dataset.id);
+    };
+
+    // Drag & Drop para reordenar tarjetas de Venta Diaria (1 sola escritura en app_settings/main)
+    elQuickProducts.ondragstart = (e) => {
+        const card = e.target.closest('.v2-quick-card');
+        if (!card) return;
+        draggedQuickCardId = card.dataset.id;
+        card.classList.add('v2-dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', draggedQuickCardId);
+    };
+    elQuickProducts.ondragover = (e) => {
+        const card = e.target.closest('.v2-quick-card');
+        if (!card || !draggedQuickCardId || card.dataset.id === draggedQuickCardId) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        elQuickProducts.querySelectorAll('.v2-drag-over').forEach(el => {
+            if (el !== card) el.classList.remove('v2-drag-over');
+        });
+        card.classList.add('v2-drag-over');
+    };
+    elQuickProducts.ondragleave = (e) => {
+        const card = e.target.closest('.v2-quick-card');
+        if (card && !card.contains(e.relatedTarget)) {
+            card.classList.remove('v2-drag-over');
+        }
+    };
+    elQuickProducts.ondrop = (e) => {
+        e.preventDefault();
+        const targetCard = e.target.closest('.v2-quick-card');
+        elQuickProducts.querySelectorAll('.v2-drag-over, .v2-dragging').forEach(el => {
+            el.classList.remove('v2-drag-over', 'v2-dragging');
+        });
+        if (!targetCard || !draggedQuickCardId) return;
+        const targetId = targetCard.dataset.id;
+        if (targetId === draggedQuickCardId) { draggedQuickCardId = null; return; }
+
+        // Construir lista completa actual de destacados ordenados para preservar ítems de otros rubros
+        const todosDestacados = productosPlanos.filter(p => p.isFeatured);
+        const ordenActual = getOrdenVentaDiaria();
+        const rankMap = new Map(ordenActual.map((id, idx) => [id, idx]));
+        todosDestacados.sort((a, b) => {
+            const ra = rankMap.has(a.id) ? rankMap.get(a.id) : 999999;
+            const rb = rankMap.has(b.id) ? rankMap.get(b.id) : 999999;
+            if (ra !== rb) return ra - rb;
+            return (a.nombre || '').localeCompare(b.nombre || '', 'es');
+        });
+
+        const ids = todosDestacados.map(p => p.id);
+        const fromIdx = ids.indexOf(draggedQuickCardId);
+        const toIdx = ids.indexOf(targetId);
+        if (fromIdx > -1 && toIdx > -1) {
+            const [moved] = ids.splice(fromIdx, 1);
+            ids.splice(toIdx, 0, moved);
+            ordenVentaDiariaLocal = ids;
+            renderQuickAccessProducts();
+            guardarOrdenVentaDiaria(ids);
+        }
+        draggedQuickCardId = null;
+    };
+    elQuickProducts.ondragend = () => {
+        draggedQuickCardId = null;
+        elQuickProducts.querySelectorAll('.v2-drag-over, .v2-dragging').forEach(el => {
+            el.classList.remove('v2-drag-over', 'v2-dragging');
+        });
     };
 
     // Eventos del Modal de Imagen Rápida
