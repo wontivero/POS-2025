@@ -1,0 +1,428 @@
+<section id="seccion-ventas2" class="pb-3">
+    <!-- Barra Superior de Estado, Tickets en Espera y Acciones Rápidas -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <h4 class="fw-bold mb-0 text-dark">
+                <i class="fas fa-bolt text-warning me-2"></i>Punto de Venta <span class="badge bg-primary rounded-pill fs-6 align-middle">2.0</span>
+            </h4>
+            <!-- Pestañas de Carritos / Tickets en Espera -->
+            <div class="d-flex align-items-center gap-1 flex-wrap ms-md-2" id="v2-hold-tabs">
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle v2-hold-pill px-3 py-2">
+                    <i class="fas fa-shopping-cart me-1"></i>Ticket Actual
+                </span>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-warning text-dark fw-bold rounded-pill px-3" id="v2-btn-pausar-ticket" title="Pausar este ticket y atender a otro cliente (F8)">
+                <i class="fas fa-pause-circle me-1"></i>En Espera <kbd class="bg-dark text-white px-1 rounded ms-1" style="font-size:0.65rem;">F8</kbd>
+            </button>
+        </div>
+
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-sm btn-outline-info fw-bold rounded-pill px-3" id="v2-btn-vuelto-rapido" title="Abrir calculadora de vuelto para efectivo (F9)">
+                <i class="fas fa-calculator me-1"></i>Vuelto <kbd class="bg-info text-white px-1 rounded ms-1" style="font-size:0.65rem;">F9</kbd>
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary fw-bold rounded-pill px-3" id="v2-btn-ventas-recientes" title="Ver y reimprimir las últimas ventas de hoy">
+                <i class="fas fa-history me-1"></i>Recientes
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-primary fw-bold rounded-pill px-3" id="v2-btn-crear-producto" title="Crear un producto nuevo">
+                <i class="fas fa-plus-circle me-1"></i>Nuevo Producto
+            </button>
+        </div>
+    </div>
+
+    <div class="row g-3">
+        <!-- COLUMNA IZQUIERDA (60%): BUSCADOR + CONSULTOR + ACCESO RÁPIDO POR RUBROS -->
+        <div class="col-lg-7">
+            <!-- Buscador Inteligente + Switch Modo Consultor de Precios -->
+            <div class="v2-card p-3 mb-3">
+                <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                    <span class="small fw-bold text-uppercase text-muted">
+                        <i class="fas fa-barcode me-1 text-primary"></i>Escáner o Búsqueda Rápida (Nombre, Marca, Código)
+                    </span>
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" role="switch" id="v2-modo-consultor">
+                        <label class="form-check-label small fw-bold text-info-emphasis" for="v2-modo-consultor" title="Al escanear o elegir un producto solo muestra su precio y stock sin agregarlo al ticket">
+                            <i class="fas fa-tag me-1"></i>Solo Consultar Precio
+                        </label>
+                    </div>
+                </div>
+
+                <div class="position-relative">
+                    <div class="input-group v2-search-bar px-2 py-1" id="v2-search-bar-box">
+                        <span class="input-group-text bg-transparent border-0 text-primary">
+                            <i class="fas fa-search fa-lg" id="v2-search-icon"></i>
+                        </span>
+                        <input type="text" class="form-control v2-search-input" id="v2-productoSearch"
+                            placeholder="Escanea código de barras o escribe nombre + marca..." autocomplete="off">
+                        <button class="btn btn-link text-muted d-none" type="button" id="v2-btn-clear-search" title="Limpiar (Esc)">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                    <!-- Resultados flotantes -->
+                    <div class="list-group shadow-lg position-absolute w-100 mt-1" id="v2-searchResults"
+                        style="z-index: 1045; max-height: 360px; overflow-y: auto; border-radius: 0.75rem;">
+                    </div>
+                </div>
+
+                <!-- Tarjeta Emergente de Consultor de Precios (solo visible cuando se consulta un producto) -->
+                <div id="v2-consultor-card" class="mt-3 p-3 rounded-4 border border-info bg-info bg-opacity-10 d-none">
+                    <div class="d-flex justify-content-between align-items-start gap-3">
+                        <div class="d-flex align-items-center gap-3 overflow-hidden">
+                            <img id="v2-consultor-img" src="" alt="" class="rounded-3 border bg-white d-none" style="width: 68px; height: 68px; object-fit: cover;">
+                            <div class="overflow-hidden">
+                                <span class="badge bg-info text-dark mb-1" id="v2-consultor-codigo">SKU</span>
+                                <h5 class="fw-bold text-dark mb-1 text-truncate" id="v2-consultor-nombre">Producto</h5>
+                                <div class="small text-muted" id="v2-consultor-meta">Marca | Rubro | Stock</div>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close" id="v2-consultor-cerrar" aria-label="Cerrar"></button>
+                    </div>
+                    <div class="row g-2 mt-2">
+                        <div class="col-6 col-md-4">
+                            <div class="bg-white rounded-3 p-2 text-center border">
+                                <small class="text-muted d-block fw-bold">CONTADO / DÉB / QR</small>
+                                <span class="fs-4 fw-bold text-success" id="v2-consultor-precio">$0</span>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-4">
+                            <div class="bg-white rounded-3 p-2 text-center border">
+                                <small class="text-muted d-block fw-bold" id="v2-consultor-cred-label">CRÉDITO (+10%)</small>
+                                <span class="fs-4 fw-bold text-warning-emphasis" id="v2-consultor-credito">$0</span>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-4 d-flex align-items-stretch">
+                            <button type="button" class="btn btn-primary w-100 fw-bold rounded-3" id="v2-consultor-agregar">
+                                <i class="fas fa-cart-plus me-1"></i>Agregar al Ticket
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Artículos de Venta Diaria (Destacados) con Filtro Rápido por Rubro -->
+            <div class="v2-card p-3">
+                <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                    <h6 class="fw-bold text-dark mb-0">
+                        <i class="fas fa-star text-warning me-1"></i>Artículos de Venta Diaria
+                    </h6>
+                    <small class="text-muted">Clic en una tarjeta para sumar al ticket</small>
+                </div>
+
+                <!-- Pills de Rubros -->
+                <div class="d-flex gap-1 overflow-auto pb-2 mb-2" id="v2-quick-rubro-tabs">
+                    <button type="button" class="v2-rubro-pill active" data-rubro="todos">⭐ Todos</button>
+                </div>
+
+                <!-- Grilla de Tarjetas -->
+                <div class="row g-2" id="v2-quick-access-products" style="max-height: 560px; overflow-y: auto;">
+                </div>
+            </div>
+        </div>
+
+        <!-- COLUMNA DERECHA (40%): CLIENTE COMPACTO + TICKET + VUELTO + MÉTODOS DE PAGO -->
+        <div class="col-lg-5">
+            <!-- Cliente Compacto -->
+            <div class="v2-card p-3 mb-3">
+                <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                    <div class="position-relative flex-grow-1">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-light border-end-0"><i class="fas fa-user text-primary"></i></span>
+                            <input type="text" class="form-control border-start-0" id="v2-clienteSearch"
+                                placeholder="Buscar cliente por nombre, DNI o teléfono..." autocomplete="off">
+                            <button class="btn btn-outline-secondary d-none" type="button" id="v2-btnLimpiarClienteSearch"><i class="fas fa-times"></i></button>
+                        </div>
+                        <div id="v2-clienteSearchResults" class="list-group shadow-lg position-absolute w-100 mt-1"
+                            style="display: none; max-height: 230px; overflow-y: auto; z-index: 1055; border-radius: 0.5rem;">
+                        </div>
+                    </div>
+                    <button class="btn btn-sm btn-primary fw-bold text-nowrap" type="button" id="v2-btnNuevoClienteRapido" title="Crear nuevo cliente con ARCA">
+                        <i class="fas fa-user-plus me-1"></i>Nuevo
+                    </button>
+                </div>
+
+                <!-- Ficha Compacta del Cliente Seleccionado -->
+                <div class="p-2 rounded-3 bg-light border d-flex align-items-center justify-content-between gap-2">
+                    <div class="d-flex align-items-center overflow-hidden flex-grow-1">
+                        <div id="v2-clienteAvatarCircle" class="rounded-circle bg-secondary text-white d-flex align-items-center justify-content-center fw-bold me-2 flex-shrink-0" style="width: 34px; height: 34px; font-size: 0.85rem;">CF</div>
+                        <div class="text-truncate">
+                            <div class="d-flex align-items-center gap-1 flex-wrap">
+                                <span id="v2-clienteNombreDisplay" class="fw-bold text-dark small text-truncate">Consumidor Final</span>
+                                <span id="v2-clienteSaldoBadge" class="badge bg-secondary-subtle text-secondary" style="font-size: 0.68rem;">Sin cuenta</span>
+                            </div>
+                            <div class="text-muted text-truncate" id="v2-clienteDetalleExtra" style="font-size: 0.72rem;">Venta general al público</div>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                        <button class="btn btn-sm btn-warning text-dark py-0 px-2 fw-bold" type="button" id="v2-btnAgregarDeudaTicket" style="display:none; font-size: 0.75rem;" title="Cobrar saldo de cuenta corriente">
+                            <i class="fas fa-file-invoice-dollar me-1"></i>Cobrar
+                        </button>
+                        <button class="btn btn-sm btn-outline-primary py-0 px-2" type="button" id="v2-btnEditarCliente" style="display:none;" title="Editar cliente"><i class="fas fa-edit fa-xs"></i></button>
+                        <button class="btn btn-sm btn-outline-danger py-0 px-2" type="button" id="v2-btnDeseleccionarCliente" style="display:none;" title="Volver a Consumidor Final"><i class="fas fa-user-xmark fa-xs"></i></button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Ticket de Compra -->
+            <div class="v2-card p-3 mb-3">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h6 class="fw-bold mb-0 text-dark">
+                        <i class="fas fa-shopping-cart text-primary me-1"></i>Ticket
+                        <span class="badge bg-primary-subtle text-primary rounded-pill ms-1" id="v2-ticket-count">0 ítems</span>
+                    </h6>
+                    <div class="d-flex align-items-center gap-1">
+                        <button type="button" class="btn btn-sm btn-outline-success py-0 px-2 rounded-pill fw-semibold" id="v2-btn-descuento" style="font-size: 0.75rem;" title="Aplicar descuento rápido al ticket">
+                            <i class="fas fa-percent me-1"></i>Dto.
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 rounded-pill" id="v2-btn-vaciar-ticket" style="font-size: 0.75rem;" title="Vaciar ticket (Esc)">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Lista de Ítems -->
+                <div class="v2-ticket-scroll" id="v2-ticketItems">
+                    <div class="text-center text-muted py-5 small">
+                        <i class="fas fa-barcode fa-2x opacity-25 mb-2 d-block"></i>
+                        Escanea un producto o elige de Venta Diaria
+                    </div>
+                </div>
+
+                <!-- Pie del Ticket: Descuento activo + Total Grande -->
+                <div class="mt-2 pt-2 border-top d-flex justify-content-between align-items-center">
+                    <div>
+                        <span class="badge bg-success-subtle text-success border border-success-subtle d-none" id="v2-badge-descuento"></span>
+                        <span class="small text-muted d-block" id="v2-subtotal-info">Total a cobrar</span>
+                    </div>
+                    <h2 class="mb-0 fw-bold text-primary" id="v2-totalVenta">$0</h2>
+                </div>
+            </div>
+
+            <!-- Calculadora de Vuelto Rápida (Colapsable con F9 o botón) -->
+            <div class="collapse mb-3" id="v2-collapseVuelto">
+                <div class="v2-card p-3 border-info">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="small fw-bold text-info-emphasis text-uppercase"><i class="fas fa-calculator me-1"></i>Calculadora de Vuelto (Efectivo)</span>
+                        <button type="button" class="btn-close btn-sm" data-bs-toggle="collapse" data-bs-target="#v2-collapseVuelto"></button>
+                    </div>
+                    <div class="d-flex flex-wrap gap-1 mb-2" id="v2-billetes-rapidos">
+                        <button type="button" class="btn btn-sm btn-outline-success fw-bold" data-billete="exacto">Exacto</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" data-billete="1000">$1.000</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" data-billete="2000">$2.000</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" data-billete="5000">$5.000</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" data-billete="10000">$10.000</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" data-billete="20000">$20.000</button>
+                    </div>
+                    <div class="row g-2 align-items-center">
+                        <div class="col-6">
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-light fw-bold">Paga con $</span>
+                                <input type="number" class="form-control fw-bold" id="v2-input-paga-con" placeholder="0" step="100">
+                            </div>
+                        </div>
+                        <div class="col-6 text-end">
+                            <span class="small text-muted d-block">Vuelto a entregar:</span>
+                            <span class="fs-5 fw-bold text-success" id="v2-vuelto-display">$0</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel de Métodos de Pago (Débito y QR Separados!) -->
+            <div class="v2-card p-3">
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <button id="v2-btnPagoContado" class="btn btn-success w-100 v2-pay-btn" data-metodo="contado">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span><i class="fas fa-money-bill-wave me-1"></i>Contado</span>
+                                <span class="v2-kbd">F1</span>
+                            </div>
+                            <div class="text-start small opacity-90 mt-1 fw-bold" id="v2-montoContado">$0</div>
+                        </button>
+                    </div>
+                    <div class="col-6">
+                        <button id="v2-btnPagoTransferencia" class="btn btn-primary w-100 v2-pay-btn" data-metodo="transferencia">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span><i class="fas fa-exchange-alt me-1"></i>Transf.</span>
+                                <span class="v2-kbd">F2</span>
+                            </div>
+                            <div class="text-start small opacity-90 mt-1 fw-bold" id="v2-montoTransferencia">$0</div>
+                        </button>
+                    </div>
+                    <div class="col-6">
+                        <button id="v2-btnPagoDebito" class="btn btn-secondary w-100 v2-pay-btn" data-metodo="debito">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span><i class="fas fa-credit-card me-1"></i>Débito</span>
+                                <span class="v2-kbd">F3</span>
+                            </div>
+                            <div class="text-start small opacity-90 mt-1 fw-bold" id="v2-montoDebito">$0</div>
+                        </button>
+                    </div>
+                    <div class="col-6">
+                        <button id="v2-btnPagoQR" class="btn btn-v2-qr w-100 v2-pay-btn" data-metodo="qr">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span><i class="fas fa-qrcode me-1"></i>QR</span>
+                                <span class="v2-kbd">F6</span>
+                            </div>
+                            <div class="text-start small opacity-90 mt-1 fw-bold" id="v2-montoQR">$0</div>
+                        </button>
+                    </div>
+                    <div class="col-6">
+                        <button id="v2-btnPagoCredito" class="btn btn-warning text-dark w-100 v2-pay-btn" data-metodo="credito">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span><i class="far fa-credit-card me-1"></i>Crédito</span>
+                                <span class="v2-kbd">F4</span>
+                            </div>
+                            <div class="text-start small mt-1 fw-bold" id="v2-montoCredito">$0</div>
+                        </button>
+                    </div>
+                    <div class="col-6">
+                        <button id="v2-btnPagoACuenta" class="btn btn-v2-acuenta w-100 v2-pay-btn" data-metodo="a_cuenta" disabled>
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span><i class="fas fa-file-invoice-dollar me-1"></i>A Cuenta</span>
+                                <span class="v2-kbd">F7</span>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center mt-1">
+                                <span class="small fw-bold" id="v2-montoACuenta">$0</span>
+                                <span class="badge bg-light text-dark" id="v2-badgeACuentaEstado" style="font-size:0.62rem;">Req. Cli</span>
+                            </div>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Pago Mixto / Dividido -->
+                <div class="text-center mt-1">
+                    <a data-bs-toggle="collapse" href="#v2-collapsePagosManuales" role="button" aria-expanded="false"
+                        class="link-secondary small fw-semibold text-decoration-none">
+                        <i class="fas fa-sliders-h me-1"></i>Pago Mixto / Dividido <i class="fas fa-chevron-down small"></i>
+                    </a>
+                </div>
+
+                <div class="collapse mt-2" id="v2-collapsePagosManuales">
+                    <hr class="my-2">
+                    <div class="row g-2">
+                        <div class="col-6">
+                            <label class="form-label small fw-bold mb-0">Contado</label>
+                            <input type="number" class="form-control form-control-sm v2-campo-pago" id="v2-txtContado" value="0" step="1">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-bold mb-0">Transferencia</label>
+                            <input type="number" class="form-control form-control-sm v2-campo-pago" id="v2-txtTransferencia" value="0" step="1">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-bold mb-0">Débito</label>
+                            <input type="number" class="form-control form-control-sm v2-campo-pago" id="v2-txtDebito" value="0" step="1">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-bold mb-0 text-info-emphasis">QR</label>
+                            <input type="number" class="form-control form-control-sm v2-campo-pago" id="v2-txtQR" value="0" step="1">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-bold mb-0">Crédito</label>
+                            <div class="input-group input-group-sm">
+                                <input type="number" class="form-control v2-campo-pago" id="v2-txtCredito" value="0" step="1">
+                                <input type="number" class="form-control text-center px-1" id="v2-txtRecargoCredito" value="10" style="max-width: 48px;" title="Recargo %">
+                                <span class="input-group-text px-1">%</span>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-bold mb-0">A Cuenta (Fiado)</label>
+                            <input type="number" class="form-control form-control-sm v2-campo-pago" id="v2-txtACuenta" value="0" step="1">
+                            <small id="v2-txtACuentaHelp" class="text-danger" style="display:none; font-size:0.7rem;">Requiere cliente</small>
+                        </div>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mt-2 small">
+                        <span class="text-muted">Restante: <strong id="v2-restante-mixto" class="text-danger">$0</strong></span>
+                        <button type="button" class="btn btn-success btn-sm fw-bold rounded-pill px-4" id="v2-btnFinalizarVenta" disabled>
+                            <i class="fas fa-check-circle me-1"></i>Cobrar Pago Mixto
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Lateral de Últimas Ventas de Hoy -->
+    <div class="modal fade" id="v2-modalRecientes" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header bg-dark text-white border-0 py-3 px-4">
+                    <h5 class="modal-title fw-bold mb-0"><i class="fas fa-history me-2 text-warning"></i>Últimas Ventas de Hoy</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-3" id="v2-recientes-body">
+                    <div class="text-center py-4 text-muted">Cargando ventas recientes...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Imagen Rápida para Tarjetas de Venta Diaria -->
+    <div class="modal fade" id="v2-modalImagenRapida" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header bg-primary text-white border-0 py-3 px-4">
+                    <div>
+                        <h6 class="modal-title fw-bold mb-0"><i class="fas fa-camera me-2"></i>Imagen Rápida de Venta Diaria</h6>
+                        <small class="opacity-75 d-block text-truncate" id="v2-img-modal-prod-nombre" style="max-width: 340px;">Producto</small>
+                    </div>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <!-- Vista Previa -->
+                    <div class="d-flex align-items-center justify-content-center bg-light border rounded-4 mb-3 position-relative" style="height: 140px;" id="v2-img-preview-box">
+                        <span class="text-muted small">Sin imagen seleccionada</span>
+                    </div>
+
+                    <!-- Opción 1: Subir desde PC -->
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold mb-1"><i class="fas fa-upload me-1 text-primary"></i>Subir foto desde la PC</label>
+                        <input type="file" class="form-control form-control-sm" id="v2-img-file-input" accept="image/png, image/jpeg, image/webp">
+                        <div class="form-text" style="font-size: 0.72rem;">Se comprime automáticamente (320×320) para que cargue al instante. No modifica las fotos de Tiendanube.</div>
+                    </div>
+
+                    <!-- Opción 2: Pegar Link -->
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold mb-1"><i class="fas fa-link me-1 text-primary"></i>O pegar link de imagen</label>
+                        <div class="input-group input-group-sm">
+                            <input type="url" class="form-control" id="v2-img-url-input" placeholder="https://...">
+                            <button type="button" class="btn btn-outline-primary" id="v2-img-url-preview-btn">Probar</button>
+                        </div>
+                    </div>
+
+                    <!-- Opción 3: Ícono Rápido -->
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold mb-1"><i class="fas fa-icons me-1 text-primary"></i>O elegir un ícono rápido (ideal para servicios)</label>
+                        <div class="d-flex flex-wrap gap-1" id="v2-img-emoji-palette">
+                            <button type="button" class="v2-emoji-btn" data-emoji="🖨️" title="Fotocopias / Impresiones">🖨️</button>
+                            <button type="button" class="v2-emoji-btn" data-emoji="📄" title="Hojas / Papel">📄</button>
+                            <button type="button" class="v2-emoji-btn" data-emoji="📚" title="Anillado / Librería">📚</button>
+                            <button type="button" class="v2-emoji-btn" data-emoji="📎" title="Librería / Clips">📎</button>
+                            <button type="button" class="v2-emoji-btn" data-emoji="✏️" title="Útiles">✏️</button>
+                            <button type="button" class="v2-emoji-btn" data-emoji="🛍️" title="Bolsa / Packaging">🛍️</button>
+                            <button type="button" class="v2-emoji-btn" data-emoji="🔌" title="Cables / Cargadores">🔌</button>
+                            <button type="button" class="v2-emoji-btn" data-emoji="🖱️" title="Mouse">🖱️</button>
+                            <button type="button" class="v2-emoji-btn" data-emoji="⌨️" title="Teclado">⌨️</button>
+                            <button type="button" class="v2-emoji-btn" data-emoji="🎧" title="Auriculares">🎧</button>
+                            <button type="button" class="v2-emoji-btn" data-emoji="🔋" title="Pilas / Baterías">🔋</button>
+                            <button type="button" class="v2-emoji-btn" data-emoji="💾" title="Pendrive / Memoria">💾</button>
+                            <button type="button" class="v2-emoji-btn" data-emoji="📱" title="Celulares / Fundas">📱</button>
+                            <button type="button" class="v2-emoji-btn" data-emoji="🔧" title="Servicio Técnico">🔧</button>
+                            <button type="button" class="v2-emoji-btn" data-emoji="🏷️" title="Varios / Genérico">🏷️</button>
+                            <button type="button" class="v2-emoji-btn" data-emoji="📦" title="Caja / Insumo">📦</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 bg-light d-flex justify-content-between py-2 px-4">
+                    <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-3" id="v2-img-btn-quitar">
+                        <i class="fas fa-trash-alt me-1"></i>Quitar personalizada
+                    </button>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-secondary btn-sm rounded-pill px-3" data-bs-dismiss="modal">Cancelar</button>
+                        <button type="button" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold" id="v2-img-btn-guardar">
+                            <i class="fas fa-save me-1"></i>Guardar
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>

@@ -34,6 +34,10 @@
                                 class="fas fa-cash-register me-1"></i>Ventas</a>
                     </li>
                     <li class="nav-item">
+                        <a class="nav-link" href="#" data-section="ventas2"><i
+                                class="fas fa-bolt me-1 text-warning"></i>Ventas 2</a>
+                    </li>
+                    <li class="nav-item">
                         <a class="nav-link" href="#" data-section="clientes"><i
                                 class="fas fa-users me-1"></i>Clientes</a>
                     </li>
@@ -695,25 +699,35 @@
 
     <div class="modal fade" id="genericPriceModal" tabindex="-1" aria-labelledby="genericPriceModalLabel"
         aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered" style="max-width: 400px;">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="genericPriceModalLabel">Ingresar Precio</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        <div class="modal-dialog modal-dialog-centered" style="max-width: 410px;">
+            <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                <div class="modal-header border-0 text-white py-3 px-4" style="background: linear-gradient(135deg, #0d6efd, #0a58ca);">
+                    <h5 class="modal-title fw-bold mb-0" id="genericPriceModalLabel">
+                        <i class="fas fa-tag me-2"></i>Ingresar Monto
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
-                <div class="modal-body text-center">
-                    <p>Estás agregando:
-                    <h3><strong id="genericProductName">Nombre del Producto</strong></h3>
-                    </p>
-                    <div class="input-group input-group-lg my-3">
-                        <span class="input-group-text">$</span>
-                        <input type="number" class="form-control text-center" id="genericPriceInput" placeholder="0.00"
-                            step="0.01">
+                <div class="modal-body text-center px-4 pt-4 pb-3">
+                    <div id="genericProductVisual" class="generic-modal-visual mx-auto mb-3">
+                        <i class="fas fa-box-open fa-2x text-primary opacity-50"></i>
+                    </div>
+                    <div class="text-uppercase text-muted fw-semibold mb-1" style="font-size: 0.7rem; letter-spacing: 0.6px;">Agregando al ticket</div>
+                    <h4 class="fw-bold text-dark mb-1" id="genericProductName">Nombre del Producto</h4>
+                    <div class="small text-muted mb-3" id="genericProductMeta"></div>
+
+                    <div class="generic-price-input-wrap my-2">
+                        <span class="generic-price-currency">$</span>
+                        <input type="number" class="form-control generic-price-field" id="genericPriceInput" placeholder="0" step="0.01" inputmode="decimal" autocomplete="off">
+                    </div>
+                    <div class="text-muted mt-2" style="font-size: 0.75rem;">
+                        <i class="fas fa-level-down-alt fa-rotate-90 me-1 opacity-75"></i>Presioná <kbd class="bg-light text-dark border px-1 rounded">Enter</kbd> para confirmar
                     </div>
                 </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-                    <button type="button" class="btn btn-primary" id="btnConfirmGenericPrice">Agregar al Ticket</button>
+                <div class="modal-footer border-0 bg-light px-4 py-3 d-flex justify-content-between">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill px-4 fw-semibold" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="button" class="btn btn-success rounded-pill px-4 fw-bold shadow-sm" id="btnConfirmGenericPrice">
+                        <i class="fas fa-cart-plus me-2"></i>Agregar al Ticket
+                    </button>
                 </div>
             </div>
         </div>

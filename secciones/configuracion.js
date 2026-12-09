@@ -17,7 +17,7 @@ let companyNameInput, companyRazonSocialInput, companyAddressInput, companyCuitI
 let saveCompanyButton;
 let autoPrintTicketCheck, savePrintingButton;
 let loyaltyPercentageInput, loyaltyPrintCheck, loyaltyExpirationCheck, loyaltyExpirationDaysInput, btnSaveLoyalty;
-let arcaAutoContado, arcaAutoTransferencia, arcaAutoDebito, arcaAutoCredito, btnSaveArca; // <-- NUEVO ARCA
+let arcaAutoContado, arcaAutoTransferencia, arcaAutoDebito, arcaAutoQR, arcaAutoCredito, btnSaveArca; // <-- NUEVO ARCA
 let arcaBaseUrl, arcaCuit, arcaPtoVta, arcaApiKey, arcaIsProd; // <-- NUEVO ARCA CREDENCIALES
 let webCategoriaNombreInput, webCategoriaPadreSelect, btnAddWebCategoria, btnCancelEditCategoria, webCategoriasTableBody; // <-- NUEVO CATEGORÍAS WEB
 let editingCategoriaId = null;
@@ -81,6 +81,7 @@ async function loadConfiguration() {
                 arcaAutoContado.checked = configData.arca?.autoFacturar?.contado ?? false;
                 arcaAutoTransferencia.checked = configData.arca?.autoFacturar?.transferencia ?? false;
                 arcaAutoDebito.checked = configData.arca?.autoFacturar?.debito ?? false;
+                if (arcaAutoQR) arcaAutoQR.checked = configData.arca?.autoFacturar?.qr ?? (configData.arca?.autoFacturar?.debito ?? false);
                 arcaAutoCredito.checked = configData.arca?.autoFacturar?.credito ?? false;
             }
 
@@ -251,6 +252,7 @@ async function saveArcaConfig() {
                     contado: arcaAutoContado.checked,
                     transferencia: arcaAutoTransferencia.checked,
                     debito: arcaAutoDebito.checked,
+                    qr: arcaAutoQR ? arcaAutoQR.checked : false,
                     credito: arcaAutoCredito.checked
                 }
             } 
@@ -697,6 +699,7 @@ export async function init() {
     arcaAutoContado = document.getElementById('config-arca-auto-contado');
     arcaAutoTransferencia = document.getElementById('config-arca-auto-transferencia');
     arcaAutoDebito = document.getElementById('config-arca-auto-debito');
+    arcaAutoQR = document.getElementById('config-arca-auto-qr');
     arcaAutoCredito = document.getElementById('config-arca-auto-credito');
     btnSaveArca = document.getElementById('btn-guardar-arca');
     

@@ -636,6 +636,25 @@ async function addProductToTicket(productId) {
 
         // Preparamos y mostramos el modal
         genericProductName.textContent = producto.nombre;
+        const visualBox = document.getElementById('genericProductVisual');
+        const metaBox = document.getElementById('genericProductMeta');
+        if (visualBox) {
+            const imgSrc = producto.imagenPos || producto.imagenUrl || (producto.imagenes && producto.imagenes[0]) || '';
+            if (imgSrc) {
+                visualBox.innerHTML = `<img src="${imgSrc}" alt="" onerror="this.parentElement.innerHTML='<i class=\\'fas fa-box-open fa-2x text-primary opacity-50\\'></i>'">`;
+            } else if (producto.iconoPos) {
+                visualBox.innerHTML = `<span style="font-size: 2.8rem; line-height: 1;">${producto.iconoPos}</span>`;
+            } else {
+                visualBox.innerHTML = `<i class="fas fa-box-open fa-2x text-primary opacity-50"></i>`;
+            }
+        }
+        if (metaBox) {
+            const parts = [];
+            if (producto.codigo) parts.push(`Cód: ${producto.codigo}`);
+            if (producto.marca) parts.push(producto.marca);
+            metaBox.textContent = parts.join(' · ');
+            metaBox.style.display = parts.length ? 'block' : 'none';
+        }
         genericPriceInput.value = '';
 
         // Pequeño timeout para asegurar que el DOM esté listo y no se cruce con otros eventos
@@ -664,6 +683,7 @@ async function addProductToTicket(productId) {
                 parentId: producto.parentId || null,
                 isVariant: producto.isVariant || false,
                 varianteCodigo: producto.varianteCodigo || null,
+                codigo: producto.codigo || '',
                 nombre: producto.nombre,
                 marca: producto.marca || '',
                 precio: producto.venta,
@@ -1263,15 +1283,19 @@ async function finalizarVenta() {
                 facturadoEnArca: false, // <-- NUEVO ESTADO DE FACTURACION
                 arcaData: null,
                 montoDeudaCobrada: montoDeudaCobrada, // <-- MONTO DE DEUDA COBRADA
-                productos: productosParaGuardar.map(item => ({
-                    id: item.parentId || item.id, // ID real para base de datos
-                    varianteCodigo: item.varianteCodigo || null,
-                    isVariant: item.isVariant || false,
-                    isDeuda: item.isDeuda || false, // <-- MARCADOR PARA EXCLUIR DE STOCK Y ARCA
-                    nombre: item.nombre, precio: item.precio, costo: item.costo, cantidad: item.cantidad,
-                    rubro: item.isDeuda ? 'Cuenta Corriente' : (productosPlanos.find(p => p.id === item.id)?.rubro || 'Desconocido'),
-                    marca: item.isDeuda ? 'Cobro Deuda' : (productosPlanos.find(p => p.id === item.id)?.marca || 'Desconocido')
-                })),
+                productos: productosParaGuardar.map(item => {
+                    const pRef = productosPlanos.find(p => p.id === item.id);
+                    return {
+                        id: item.parentId || item.id, // ID real para base de datos
+                        codigo: item.varianteCodigo || item.codigo || pRef?.codigo || '',
+                        varianteCodigo: item.varianteCodigo || null,
+                        isVariant: item.isVariant || false,
+                        isDeuda: item.isDeuda || false, // <-- MARCADOR PARA EXCLUIR DE STOCK Y ARCA
+                        nombre: item.nombre, precio: item.precio, costo: item.costo, cantidad: item.cantidad,
+                        rubro: item.isDeuda ? 'Cuenta Corriente' : (pRef?.rubro || 'Desconocido'),
+                        marca: item.isDeuda ? 'Cobro Deuda' : (pRef?.marca || 'Desconocido')
+                    };
+                }),
                 pagos: {
                     contado: parseFloat(txtContado.value) || 0,
                     transferencia: parseFloat(document.getElementById('txtTransferencia')?.value) || 0,

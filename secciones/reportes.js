@@ -126,7 +126,7 @@ function filtrarVentasPorRubrosSeleccionados() {
 }
 
 function actualizarGraficoPagos() {
-    const datosPagos = { contado: 0, transferencia: 0, debito: 0, credito: 0, a_cuenta: 0 };
+    const datosPagos = { contado: 0, transferencia: 0, debito: 0, qr: 0, credito: 0, a_cuenta: 0 };
 
     ventasFiltradasActivas.forEach(venta => {
         const totalVenta = venta.total;
@@ -144,18 +144,18 @@ function actualizarGraficoPagos() {
 
     if (chartPagos) chartPagos.destroy();
     
-    const fixedOrder = ['contado', 'transferencia', 'debito', 'credito', 'a_cuenta'];
+    const fixedOrder = ['contado', 'transferencia', 'debito', 'qr', 'credito', 'a_cuenta'];
     const sortedPagos = Object.entries(datosPagos).sort(([a], [b]) => fixedOrder.indexOf(a) - fixedOrder.indexOf(b));
 
     const ctxPagos = document.getElementById('chartPagos');
-    const pagoColors = { contado: '#1cc88a', transferencia: '#4e73df', debito: '#858796', credito: '#f6c23e', a_cuenta: '#6f42c1' };
+    const pagoColors = { contado: '#1cc88a', transferencia: '#4e73df', debito: '#858796', qr: '#009ee3', credito: '#f6c23e', a_cuenta: '#6f42c1' };
 
     if (ctxPagos) {
         const pagosChartColores = sortedPagos.map(([metodo]) => pagoColors[metodo] || '#cccccc');
         chartPagos = new Chart(ctxPagos, {
             type: 'doughnut',
             data: {
-                labels: sortedPagos.map(e => e[0] === 'a_cuenta' ? 'A Cuenta' : (e[0].charAt(0).toUpperCase() + e[0].slice(1))),
+                labels: sortedPagos.map(e => e[0] === 'a_cuenta' ? 'A Cuenta' : (e[0] === 'qr' ? 'QR' : (e[0].charAt(0).toUpperCase() + e[0].slice(1)))),
                 datasets: [{ data: sortedPagos.map(e => e[1]), backgroundColor: pagosChartColores }]
             },
             options: { maintainAspectRatio: false, plugins: { legend: { display: false } } }
@@ -847,7 +847,7 @@ function renderLegend(containerId, sortedData, colors, title) {
 
 function renderCharts(ventasParaCalcular) {
     const datosRubros = {};
-    const datosPagos = { contado: 0, transferencia: 0, debito: 0, credito: 0, a_cuenta: 0 };
+    const datosPagos = { contado: 0, transferencia: 0, debito: 0, qr: 0, credito: 0, a_cuenta: 0 };
     const datosVentasTiempo = {};
     const datosVentasPorRubroMetodo = {};
 
@@ -875,7 +875,7 @@ function renderCharts(ventasParaCalcular) {
                 const rubro = normalizeString(p.rubro || 'Desconocido');
                 const proporcion = ((p.precio || 0) * (p.cantidad || 0)) / totalVenta;
                 if (!datosVentasPorRubroMetodo[rubro]) {
-                    datosVentasPorRubroMetodo[rubro] = { contado: 0, transferencia: 0, debito: 0, credito: 0, a_cuenta: 0 };
+                    datosVentasPorRubroMetodo[rubro] = { contado: 0, transferencia: 0, debito: 0, qr: 0, credito: 0, a_cuenta: 0 };
                 }
                 Object.keys(datosVentasPorRubroMetodo[rubro]).forEach(metodo => {
                     datosVentasPorRubroMetodo[rubro][metodo] += parseFloat(venta.pagos[metodo] || 0) * proporcion;
@@ -885,7 +885,7 @@ function renderCharts(ventasParaCalcular) {
     });
 
     const chartColors = ['#4e73df', '#1cc88a', '#36b9cc', '#f6c23e', '#e74a3b', '#858796'];
-    const pagoColors = { contado: '#1cc88a', transferencia: '#4e73df', debito: '#858796', credito: '#f6c23e', a_cuenta: '#6f42c1' };
+    const pagoColors = { contado: '#1cc88a', transferencia: '#4e73df', debito: '#858796', qr: '#009ee3', credito: '#f6c23e', a_cuenta: '#6f42c1' };
 
     if (chartRubros) chartRubros.destroy();
     const sortedRubros = Object.entries(datosRubros).sort(([, a], [, b]) => b - a);
@@ -903,7 +903,7 @@ function renderCharts(ventasParaCalcular) {
     }
 
     if (chartPagos) chartPagos.destroy();
-    const fixedOrder = ['contado', 'transferencia', 'debito', 'credito', 'a_cuenta'];
+    const fixedOrder = ['contado', 'transferencia', 'debito', 'qr', 'credito', 'a_cuenta'];
     const sortedPagos = Object.entries(datosPagos).sort(([a], [b]) => fixedOrder.indexOf(a) - fixedOrder.indexOf(b));
     const ctxPagos = document.getElementById('chartPagos');
     if (ctxPagos) {
@@ -911,7 +911,7 @@ function renderCharts(ventasParaCalcular) {
         chartPagos = new Chart(ctxPagos, {
             type: 'doughnut',
             data: {
-                labels: sortedPagos.map(e => e[0] === 'a_cuenta' ? 'A Cuenta' : (e[0].charAt(0).toUpperCase() + e[0].slice(1))),
+                labels: sortedPagos.map(e => e[0] === 'a_cuenta' ? 'A Cuenta' : (e[0] === 'qr' ? 'QR' : (e[0].charAt(0).toUpperCase() + e[0].slice(1)))),
                 datasets: [{
                     data: sortedPagos.map(e => e[1]),
                     backgroundColor: pagosChartColores
@@ -1403,6 +1403,7 @@ export async function init() {
                         <div class="col-6 text-end fw-bold">${formatCurrency(venta.pagos.transferencia)}</div>
                         <div class="col-6">Débito:</div>
                         <div class="col-6 text-end fw-bold">${formatCurrency(venta.pagos.debito)}</div>
+                        ${(venta.pagos.qr || 0) > 0 ? `<div class="col-6 text-info-emphasis">QR:</div><div class="col-6 text-end fw-bold text-info-emphasis">${formatCurrency(venta.pagos.qr)}</div>` : ''}
                         <div class="col-6">Crédito:</div>
                         <div class="col-6 text-end fw-bold">${formatCurrency(venta.pagos.credito)}</div>
                     </div>

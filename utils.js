@@ -500,113 +500,11 @@ export async function generatePDF(ticketId, venta, isNotaCredito = false) {
         }
     }
 
-    // =========================================================================
-    // SECCIÓN 1: RECUADRO SUPERIOR "ORIGINAL"
-    // =========================================================================
-    doc.setDrawColor(0, 0, 0);
-    doc.setLineWidth(0.35);
-    doc.rect(margin, 10, contentWidth, 9);
-    doc.setFont(font, 'bold');
-    doc.setFontSize(13);
-    doc.text('ORIGINAL', pageWidth / 2, 16, { align: 'center' });
-
-    // =========================================================================
-    // SECCIÓN 2: ENCABEZADO DIVIDIDO (EMISOR + LETRA CENTRAL + COMPROBANTE)
-    // =========================================================================
-    const headerY = 19;
-    const headerH = 49;
-    doc.rect(margin, headerY, contentWidth, headerH);
-
-    // Caja Central de Letra ("C" / "COD. 011")
-    const letterBoxW = 16;
-    const letterBoxH = 15;
-    const letterBoxX = (pageWidth / 2) - (letterBoxW / 2);
-    doc.setFillColor(255, 255, 255);
-    doc.rect(letterBoxX, headerY, letterBoxW, letterBoxH, 'FD');
-
-    doc.setFont(font, 'bold');
-    doc.setFontSize(22);
-    doc.text(letraCbte, pageWidth / 2, headerY + 9.5, { align: 'center' });
-    doc.setFontSize(6.8);
-    doc.text(codCbteStr, pageWidth / 2, headerY + 13.5, { align: 'center' });
-
-    // Línea vertical divisoria debajo de la caja de la letra
-    doc.line(pageWidth / 2, headerY + letterBoxH, pageWidth / 2, headerY + headerH);
-
-    // --- Mitad Izquierda: Logo INFOTECH y Datos del Emisor ---
-    const leftX = margin + 3;
-    const leftMaxW = (contentWidth / 2) - 14; // ~81mm
-    let leftCursorY = headerY + 4;
-
-    if (companyLogoData && (companyLogoData.base64 || companyLogoData.imgElement)) {
-        const maxLogoW = 46;
-        const maxLogoH = 15.5;
-        const ratio = Math.min(maxLogoW / companyLogoData.width, maxLogoH / companyLogoData.height);
-        const drawW = companyLogoData.width * ratio;
-        const drawH = companyLogoData.height * ratio;
-        const logoX = leftX + ((leftMaxW - drawW) / 2);
-        doc.addImage(companyLogoData.base64 || companyLogoData.imgElement, 'PNG', logoX, headerY + 2.5, drawW, drawH, null, 'FAST');
-        leftCursorY = headerY + 22.5;
-    } else {
-        doc.setFont(font, 'bold');
-        doc.setFontSize(13);
-        const topTitle = companyInfo.name || companyInfo.razonSocial || 'INFOTECH';
-        doc.text(topTitle.toUpperCase(), leftX + (leftMaxW / 2), headerY + 11, { align: 'center' });
-        leftCursorY = headerY + 22.5;
-    }
-
+    // Pre-cálculo de datos estáticos del emisor y receptor para repetir en cada página
     const razonSocialEmisor = companyInfo.razonSocial || companyInfo.name || 'INFOTECH';
-    doc.setFontSize(8.5);
-    doc.setFont(font, 'bold');
-    doc.text('Razón Social:', leftX, leftCursorY);
-    doc.setFont(font, 'normal');
-    const splitRazon = doc.splitTextToSize(razonSocialEmisor, leftMaxW - 22);
-    doc.text(splitRazon[0] || '', leftX + 22, leftCursorY);
-    leftCursorY += 6;
-
-    doc.setFont(font, 'bold');
-    doc.text('Domicilio Comercial:', leftX, leftCursorY);
-    doc.setFont(font, 'normal');
     const domicilioEmisor = companyInfo.address || '-';
-    const splitDomEmisor = doc.splitTextToSize(domicilioEmisor, leftMaxW - 32);
-    doc.text(splitDomEmisor.slice(0, 2), leftX + 32, leftCursorY);
-    leftCursorY += Math.max(6, splitDomEmisor.slice(0, 2).length * 4.2);
-
-    if (companyInfo.phone) {
-        doc.setFont(font, 'bold');
-        doc.text('Teléfono:', leftX, leftCursorY);
-        doc.setFont(font, 'normal');
-        doc.text(String(companyInfo.phone), leftX + 16, leftCursorY);
-    }
-
-    doc.setFont(font, 'bold');
-    doc.setFontSize(8.5);
-    doc.text('Condición frente al IVA:', leftX, headerY + headerH - 3.5);
     const ivaEmisor = companyInfo.ivaCondition || 'Responsable Monotributo';
     const ivaEmisorNorm = ivaEmisor.toLowerCase().includes('monotribut') ? 'Responsable Monotributo' : ivaEmisor;
-    doc.text(ivaEmisorNorm, leftX + 37, headerY + headerH - 3.5);
-
-    // --- Mitad Derecha: Datos Fiscales del Comprobante ---
-    const rightX = (pageWidth / 2) + 9;
-    doc.setFont(font, 'bold');
-    doc.setFontSize(17);
-    doc.text(cbteTitulo, rightX, headerY + 10);
-
-    doc.setFontSize(9);
-    doc.text('Punto de Venta:', rightX, headerY + 18);
-    doc.setFontSize(9.5);
-    doc.text(ptoVta5, rightX + 26, headerY + 18);
-
-    doc.setFontSize(9);
-    doc.text('Comp. Nro:', rightX + 43, headerY + 18);
-    doc.setFontSize(9.5);
-    doc.text(cbteNro8, rightX + 62, headerY + 18);
-
-    doc.setFontSize(9);
-    doc.text('Fecha de Emisión:', rightX, headerY + 24);
-    doc.setFontSize(9.5);
-    doc.text(fechaEmisionStr, rightX + 31, headerY + 24);
-
     const cuitEmisorRaw = String(companyInfo.cuit || arcaConfig.cuit || '').replace(/\D/g, '') || (companyInfo.cuit || '-');
     const iibbEmisor = companyInfo.iibb || cuitEmisorRaw;
     let startDateFormatted = '-';
@@ -614,29 +512,6 @@ export async function generatePDF(ticketId, venta, isNotaCredito = false) {
         const parts = companyInfo.startDate.split('-');
         startDateFormatted = parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : companyInfo.startDate;
     }
-
-    doc.setFontSize(8.5);
-    doc.setFont(font, 'bold');
-    doc.text('CUIT:', rightX, headerY + 34.5);
-    doc.setFont(font, 'normal');
-    doc.text(String(cuitEmisorRaw), rightX + 10, headerY + 34.5);
-
-    doc.setFont(font, 'bold');
-    doc.text('Ingresos Brutos:', rightX, headerY + 40);
-    doc.setFont(font, 'normal');
-    doc.text(String(iibbEmisor), rightX + 26, headerY + 40);
-
-    doc.setFont(font, 'bold');
-    doc.text('Fecha de Inicio de Actividades:', rightX, headerY + 45.5);
-    doc.setFont(font, 'normal');
-    doc.text(String(startDateFormatted), rightX + 47, headerY + 45.5);
-
-    // =========================================================================
-    // SECCIÓN 3: RECUADRO DEL RECEPTOR (CLIENTE)
-    // =========================================================================
-    const clientBoxY = 70;
-    const clientBoxH = 22;
-    doc.rect(margin, clientBoxY, contentWidth, clientBoxH);
 
     const cli = resolveLiveCliente(venta.cliente) || { nombre: 'Consumidor Final' };
     const cleanCliDoc = String(cli.cuit || '').replace(/\D/g, '');
@@ -647,86 +522,298 @@ export async function generatePDF(ticketId, venta, isNotaCredito = false) {
     const ivaCli = cli.condicionIva || CONDICIONES_IVA_ARCA[cli.condicionIvaId] || 'Consumidor Final';
     const domCli = cli.domicilio || '-';
 
-    // Determinar Condición de Venta según los pagos registrados
     const metodosActivos = [];
     if (venta.pagos?.contado > 0) metodosActivos.push('Contado');
     if (venta.pagos?.transferencia > 0) metodosActivos.push('Transferencia Bancaria');
     if (venta.pagos?.debito > 0) metodosActivos.push('Tarjeta de Débito');
+    if (venta.pagos?.qr > 0) metodosActivos.push('QR');
     if (venta.pagos?.credito > 0) metodosActivos.push('Tarjeta de Crédito');
     if (venta.pagos?.a_cuenta > 0) metodosActivos.push('Cuenta Corriente');
     const condicionVentaStr = metodosActivos.length > 0 ? metodosActivos.join(' / ') : 'Contado';
 
-    // Fila 1 del Receptor
-    doc.setFontSize(8.5);
-    doc.setFont(font, 'bold');
-    doc.text(docLabelCli, margin + 2.5, clientBoxY + 5.5);
-    doc.setFont(font, 'normal');
-    doc.text(docValCli, margin + 2.5 + (doc.getTextWidth(docLabelCli) + 2), clientBoxY + 5.5);
+    const arcaLogoImg = isFacturaAFIP ? getArcaLogoBase64() : null;
 
-    doc.setFont(font, 'bold');
-    doc.text('Apellido y Nombre / Razón Social:', margin + 65, clientBoxY + 5.5);
-    doc.setFont(font, 'normal');
-    const splitNomCli = doc.splitTextToSize(nombreCli, contentWidth - 118);
-    doc.text(splitNomCli[0] || '', margin + 117, clientBoxY + 5.5);
-
-    // Fila 2 del Receptor
-    doc.setFont(font, 'bold');
-    doc.text('Condición frente al IVA:', margin + 2.5, clientBoxY + 12.5);
-    doc.setFont(font, 'normal');
-    doc.text(ivaCli, margin + 39, clientBoxY + 12.5);
-
-    doc.setFont(font, 'bold');
-    doc.text('Domicilio:', margin + 95, clientBoxY + 12.5);
-    doc.setFont(font, 'normal');
-    const splitDomCli = doc.splitTextToSize(domCli, contentWidth - 113);
-    doc.text(splitDomCli.slice(0, 2), margin + 111, clientBoxY + 12.5);
-
-    // Fila 3 del Receptor
-    doc.setFont(font, 'bold');
-    doc.text('Condición de venta:', margin + 2.5, clientBoxY + 19);
-    doc.setFont(font, 'normal');
-    doc.text(condicionVentaStr, margin + 34, clientBoxY + 19);
-
-    // =========================================================================
-    // SECCIÓN 4: TABLA DE PRODUCTOS / SERVICIOS (8 COLUMNAS ESTILO ARCA)
-    // =========================================================================
-    const tableY = 94.5;
+    // Definición de columnas (suma exacta = 190mm, sin colisiones)
+    const tableY = 93.5;
     const thH = 7;
-    // Definición de columnas (suma = 190mm)
     const cols = [
-        { title: 'Código', x: 10, w: 18, align: 'left' },
-        { title: 'Producto / Servicio', x: 28, w: 69, align: 'left' },
-        { title: 'Cantidad', x: 97, w: 18, align: 'right' },
-        { title: 'U. Medida', x: 115, w: 18, align: 'center' },
-        { title: 'Precio Unit.', x: 133, w: 22, align: 'right' },
-        { title: '% Bonif', x: 155, w: 12, align: 'center' },
-        { title: 'Imp. Bonif.', x: 167, w: 13, align: 'right' },
-        { title: 'Subtotal', x: 180, w: 20, align: 'right' }
+        { title: 'Código', x: 10, w: 23, align: 'left' },
+        { title: 'Producto / Servicio', x: 33, w: 66, align: 'left' },
+        { title: 'Cantidad', x: 99, w: 15, align: 'right' },
+        { title: 'U. Medida', x: 114, w: 15, align: 'center' },
+        { title: 'Precio Unit.', x: 129, w: 21, align: 'right' },
+        { title: '% Bonif', x: 150, w: 13, align: 'center' },
+        { title: 'Imp. Bonif.', x: 163, w: 16, align: 'right' },
+        { title: 'Subtotal', x: 179, w: 21, align: 'right' }
     ];
 
-    // Dibujar encabezado gris con celdas individuales
-    doc.setFillColor(212, 212, 212);
-    doc.setLineWidth(0.3);
-    cols.forEach(c => {
-        doc.rect(c.x, tableY, c.w, thH, 'FD');
-    });
+    // =========================================================================
+    // HELPER: ENCABEZADO OFICIAL COMPLETO (SECCIONES 1, 2 Y 3) EN CADA PÁGINA
+    // =========================================================================
+    const drawPageHeader = () => {
+        // SECCIÓN 1: RECUADRO SUPERIOR "ORIGINAL"
+        doc.setTextColor(0, 0, 0);
+        doc.setDrawColor(0, 0, 0);
+        doc.setLineWidth(0.35);
+        doc.rect(margin, 10, contentWidth, 9);
+        doc.setFont(font, 'bold');
+        doc.setFontSize(13);
+        doc.text('ORIGINAL', pageWidth / 2, 16, { align: 'center' });
 
-    doc.setFont(font, 'bold');
-    doc.setFontSize(7.8);
-    cols.forEach(c => {
-        if (c.align === 'left') {
-            doc.text(c.title, c.x + 1.5, tableY + 4.7);
+        // SECCIÓN 2: ENCABEZADO DIVIDIDO (EMISOR + LETRA CENTRAL + COMPROBANTE)
+        const headerY = 19;
+        const headerH = 49;
+        doc.rect(margin, headerY, contentWidth, headerH);
+
+        // Caja Central de Letra ("C" / "COD. 011")
+        const letterBoxW = 16;
+        const letterBoxH = 15;
+        const letterBoxX = (pageWidth / 2) - (letterBoxW / 2);
+        doc.setFillColor(255, 255, 255);
+        doc.rect(letterBoxX, headerY, letterBoxW, letterBoxH, 'FD');
+
+        doc.setFont(font, 'bold');
+        doc.setFontSize(22);
+        doc.text(letraCbte, pageWidth / 2, headerY + 9.5, { align: 'center' });
+        doc.setFontSize(6.8);
+        doc.text(codCbteStr, pageWidth / 2, headerY + 13.5, { align: 'center' });
+
+        // Línea vertical divisoria debajo de la caja de la letra
+        doc.line(pageWidth / 2, headerY + letterBoxH, pageWidth / 2, headerY + headerH);
+
+        // Mitad Izquierda: Logo INFOTECH y Datos del Emisor
+        const leftX = margin + 3;
+        const leftMaxW = (contentWidth / 2) - 14;
+        let leftCursorY = headerY + 4;
+
+        if (companyLogoData && (companyLogoData.base64 || companyLogoData.imgElement)) {
+            const maxLogoW = 46;
+            const maxLogoH = 15.5;
+            const ratio = Math.min(maxLogoW / companyLogoData.width, maxLogoH / companyLogoData.height);
+            const drawW = companyLogoData.width * ratio;
+            const drawH = companyLogoData.height * ratio;
+            const logoX = leftX + ((leftMaxW - drawW) / 2);
+            doc.addImage(companyLogoData.base64 || companyLogoData.imgElement, 'PNG', logoX, headerY + 2.5, drawW, drawH, null, 'FAST');
+            leftCursorY = headerY + 22.5;
         } else {
-            doc.text(c.title, c.x + (c.w / 2), tableY + 4.7, { align: 'center' });
+            doc.setFont(font, 'bold');
+            doc.setFontSize(13);
+            const topTitle = companyInfo.name || companyInfo.razonSocial || 'INFOTECH';
+            doc.text(topTitle.toUpperCase(), leftX + (leftMaxW / 2), headerY + 11, { align: 'center' });
+            leftCursorY = headerY + 22.5;
         }
-    });
+
+        doc.setFontSize(8.5);
+        doc.setFont(font, 'bold');
+        doc.text('Razón Social:', leftX, leftCursorY);
+        doc.setFont(font, 'normal');
+        const splitRazon = doc.splitTextToSize(razonSocialEmisor, leftMaxW - 22);
+        doc.text(splitRazon[0] || '', leftX + 22, leftCursorY);
+        leftCursorY += 6;
+
+        doc.setFont(font, 'bold');
+        doc.text('Domicilio Comercial:', leftX, leftCursorY);
+        doc.setFont(font, 'normal');
+        const splitDomEmisor = doc.splitTextToSize(domicilioEmisor, leftMaxW - 32);
+        doc.text(splitDomEmisor.slice(0, 2), leftX + 32, leftCursorY);
+        leftCursorY += Math.max(6, splitDomEmisor.slice(0, 2).length * 4.2);
+
+        if (companyInfo.phone) {
+            doc.setFont(font, 'bold');
+            doc.text('Teléfono:', leftX, leftCursorY);
+            doc.setFont(font, 'normal');
+            doc.text(String(companyInfo.phone), leftX + 16, leftCursorY);
+        }
+
+        doc.setFont(font, 'bold');
+        doc.setFontSize(8.5);
+        doc.text('Condición frente al IVA:', leftX, headerY + headerH - 3.5);
+        doc.text(ivaEmisorNorm, leftX + 37, headerY + headerH - 3.5);
+
+        // Mitad Derecha: Datos Fiscales del Comprobante
+        const rightX = (pageWidth / 2) + 9;
+        doc.setFont(font, 'bold');
+        doc.setFontSize(17);
+        doc.text(cbteTitulo, rightX, headerY + 10);
+
+        doc.setFontSize(9);
+        doc.text('Punto de Venta:', rightX, headerY + 18);
+        doc.setFontSize(9.5);
+        doc.text(ptoVta5, rightX + 26, headerY + 18);
+
+        doc.setFontSize(9);
+        doc.text('Comp. Nro:', rightX + 43, headerY + 18);
+        doc.setFontSize(9.5);
+        doc.text(cbteNro8, rightX + 62, headerY + 18);
+
+        doc.setFontSize(9);
+        doc.text('Fecha de Emisión:', rightX, headerY + 24);
+        doc.setFontSize(9.5);
+        doc.text(fechaEmisionStr, rightX + 31, headerY + 24);
+
+        doc.setFontSize(8.5);
+        doc.setFont(font, 'bold');
+        doc.text('CUIT:', rightX, headerY + 34.5);
+        doc.setFont(font, 'normal');
+        doc.text(String(cuitEmisorRaw), rightX + 10, headerY + 34.5);
+
+        doc.setFont(font, 'bold');
+        doc.text('Ingresos Brutos:', rightX, headerY + 40);
+        doc.setFont(font, 'normal');
+        doc.text(String(iibbEmisor), rightX + 26, headerY + 40);
+
+        doc.setFont(font, 'bold');
+        doc.text('Fecha de Inicio de Actividades:', rightX, headerY + 45.5);
+        doc.setFont(font, 'normal');
+        doc.text(String(startDateFormatted), rightX + 47, headerY + 45.5);
+
+        // SECCIÓN 3: RECUADRO DEL RECEPTOR (CLIENTE)
+        const clientBoxY = 69.5;
+        const clientBoxH = 22;
+        doc.rect(margin, clientBoxY, contentWidth, clientBoxH);
+
+        doc.setFontSize(8.5);
+        doc.setFont(font, 'bold');
+        doc.text(docLabelCli, margin + 2.5, clientBoxY + 5.5);
+        doc.setFont(font, 'normal');
+        doc.text(docValCli, margin + 2.5 + (doc.getTextWidth(docLabelCli) + 2), clientBoxY + 5.5);
+
+        doc.setFont(font, 'bold');
+        doc.text('Apellido y Nombre / Razón Social:', margin + 65, clientBoxY + 5.5);
+        doc.setFont(font, 'normal');
+        const splitNomCli = doc.splitTextToSize(nombreCli, contentWidth - 118);
+        doc.text(splitNomCli[0] || '', margin + 117, clientBoxY + 5.5);
+
+        doc.setFont(font, 'bold');
+        doc.text('Condición frente al IVA:', margin + 2.5, clientBoxY + 12.5);
+        doc.setFont(font, 'normal');
+        doc.text(ivaCli, margin + 39, clientBoxY + 12.5);
+
+        doc.setFont(font, 'bold');
+        doc.text('Domicilio:', margin + 95, clientBoxY + 12.5);
+        doc.setFont(font, 'normal');
+        const splitDomCli = doc.splitTextToSize(domCli, contentWidth - 113);
+        doc.text(splitDomCli.slice(0, 2), margin + 111, clientBoxY + 12.5);
+
+        doc.setFont(font, 'bold');
+        doc.text('Condición de venta:', margin + 2.5, clientBoxY + 19);
+        doc.setFont(font, 'normal');
+        doc.text(condicionVentaStr, margin + 34, clientBoxY + 19);
+    };
+
+    // =========================================================================
+    // HELPER: ENCABEZADO GRIS DE LA TABLA DE ÍTEMS (8 COLUMNAS)
+    // =========================================================================
+    const drawTableHeader = () => {
+        doc.setFillColor(216, 219, 224);
+        doc.setDrawColor(0, 0, 0);
+        doc.setLineWidth(0.3);
+        cols.forEach(c => {
+            doc.rect(c.x, tableY, c.w, thH, 'FD');
+        });
+
+        doc.setFont(font, 'bold');
+        doc.setFontSize(7.6);
+        doc.setTextColor(0, 0, 0);
+        cols.forEach(c => {
+            if (c.align === 'left') {
+                doc.text(c.title, c.x + 1.5, tableY + 4.6);
+            } else {
+                doc.text(c.title, c.x + (c.w / 2), tableY + 4.6, { align: 'center' });
+            }
+        });
+    };
+
+    // =========================================================================
+    // HELPER: BARRA DE TRANSPORTE / CONTINUACIÓN EN HOJAS INTERMEDIAS
+    // =========================================================================
+    const drawContinuationBar = (subtotalAcumulado, textoDestino) => {
+        const barY = 234.5;
+        doc.setFillColor(244, 246, 249);
+        doc.setDrawColor(190, 196, 204);
+        doc.setLineWidth(0.25);
+        doc.rect(margin, barY, contentWidth, 7.5, 'FD');
+
+        doc.setFont(font, 'bolditalic');
+        doc.setFontSize(8);
+        doc.setTextColor(55, 65, 81);
+        doc.text(textoDestino, margin + 3, barY + 5);
+
+        doc.setFont(font, 'bold');
+        doc.setTextColor(15, 23, 42);
+        doc.text(`Subtotal acumulado: $ ${formatFiscalNumber(subtotalAcumulado)}`, pageWidth - margin - 3, barY + 5, { align: 'right' });
+        doc.setTextColor(0, 0, 0);
+        doc.setDrawColor(0, 0, 0);
+    };
+
+    // =========================================================================
+    // HELPER: PIE OFICIAL DE AUTORIZACIÓN ARCA (ESTAMPADO EN TODAS LAS PÁGINAS)
+    // =========================================================================
+    const drawPageFooter = (pageNum, totalPages) => {
+        const footerY = 247;
+        doc.setTextColor(0, 0, 0);
+
+        if (isFacturaAFIP) {
+            if (afipQrBase64) {
+                doc.addImage(afipQrBase64, 'PNG', margin + 2, footerY + 1, 31, 31, null, 'FAST');
+            }
+
+            const arcaLogoX = margin + 36;
+            if (arcaLogoImg) {
+                doc.addImage(arcaLogoImg, 'PNG', arcaLogoX, footerY + 2, 29, 11.5, null, 'FAST');
+            } else {
+                doc.setFont(font, 'bold');
+                doc.setFontSize(18);
+                doc.setTextColor(60, 60, 59);
+                doc.text('ARCA', arcaLogoX, footerY + 9);
+                doc.setTextColor(0, 0, 0);
+            }
+
+            doc.setFont(font, 'bolditalic');
+            doc.setFontSize(9.8);
+            doc.text('Comprobante Autorizado', arcaLogoX, footerY + 19.5);
+
+            doc.setFont(font, 'bolditalic');
+            doc.setFontSize(6.2);
+            doc.text('Esta Agencia no se responsabiliza por los datos ingresados en el detalle de la operación', arcaLogoX, footerY + 25);
+
+            doc.setFont(font, 'bold');
+            doc.setFontSize(9.2);
+            doc.text(`Pág. ${pageNum}/${totalPages}`, pageWidth / 2, footerY + 6.5, { align: 'center' });
+
+            const vtoStr = String(arcaInfo.CAEFchVto || '');
+            const vtoFormat = vtoStr.length === 8
+                ? `${vtoStr.substring(6, 8)}/${vtoStr.substring(4, 6)}/${vtoStr.substring(0, 4)}`
+                : vtoStr;
+
+            const caeLabelX = 165;
+            const caeValX = 167;
+            doc.setFont(font, 'bold');
+            doc.setFontSize(9.5);
+            doc.text('CAE N°:', caeLabelX, footerY + 5.5, { align: 'right' });
+            doc.setFont(font, 'normal');
+            doc.text(String(arcaInfo.CAE), caeValX, footerY + 5.5);
+
+            doc.setFont(font, 'bold');
+            doc.text('Fecha de Vto. de CAE:', caeLabelX, footerY + 11.5, { align: 'right' });
+            doc.setFont(font, 'normal');
+            doc.text(vtoFormat, caeValX, footerY + 11.5);
+        } else {
+            doc.setFont(font, 'italic');
+            doc.setFontSize(8.8);
+            doc.text('Comprobante interno no válido como factura fiscal — ¡Gracias por su compra!', margin + 2, footerY + 10);
+            doc.setFont(font, 'bold');
+            doc.setFontSize(8.8);
+            doc.text(`Pág. ${pageNum}/${totalPages}`, pageWidth - margin - 2, footerY + 10, { align: 'right' });
+        }
+    };
 
     // Productos a listar (si es factura fiscal ARCA, listamos solo los productos facturables excluyendo cobro de deuda previa)
     const itemsTabla = isFacturaAFIP
         ? (venta.productos || []).filter(p => !p.isDeuda)
         : (venta.productos || []);
 
-    // Cálculo de montos fiscales y prorrateo en precio unitario (para que la suma de ítems coincida con el total facturado sin exponer renglón de recargo)
+    // Cálculo de montos fiscales y prorrateo en precio unitario
     const montoDeuda = isFacturaAFIP ? (Number(venta.montoDeudaCobrada) || 0) : 0;
     const subtotalProductos = itemsTabla.reduce((sum, item) => sum + ((Number(item.precio) || 0) * (Number(item.cantidad) || 1)), 0);
     const totalFinalComprobante = Math.max(0, (Number(venta.total) || 0) - montoDeuda);
@@ -734,11 +821,20 @@ export async function generatePDF(ticketId, venta, isNotaCredito = false) {
         ? (totalFinalComprobante / subtotalProductos)
         : 1;
 
-    let rowY = tableY + thH + 4.5;
-    doc.setFont(font, 'normal');
-    doc.setFontSize(8.2);
+    const MAX_TABLE_Y = 231.5; // Límite aprovechable en hojas intermedias antes de la barra de transporte
+    const TOTALS_THRESHOLD_Y = 196.5; // Límite máximo de filas en la última hoja para que entre el cuadro de totales
+    const START_ROW_Y = tableY + thH + 0.6;
+    const lineH = 3.25;
+    const rowPadV = 0.55;
 
-    itemsTabla.forEach((producto) => {
+    // Mapa rápido de productos en vivo para recuperar el código en ventas históricas que no guardaron `codigo`
+    const liveProdsMap = new Map();
+    try {
+        (getProductos() || []).forEach(p => { if (p && p.id) liveProdsMap.set(p.id, p); });
+    } catch (_) {}
+
+    // 1) Pre-calcular filas y alturas exactas para paginar inteligentemente (evita páginas huérfanas con solo totales)
+    const preparedRows = itemsTabla.map((producto) => {
         let descripcionCompleta = producto.nombre || '';
         if (producto.marca && producto.marca !== 'Desconocido' && producto.marca !== 'Cobro Deuda') {
             descripcionCompleta += ` - ${producto.marca}`;
@@ -747,37 +843,115 @@ export async function generatePDF(ticketId, venta, isNotaCredito = false) {
             descripcionCompleta += ` - ${producto.color}`;
         }
 
-        const codProd = String(producto.varianteCodigo || producto.codigo || '').substring(0, 11);
+        const liveProd = liveProdsMap.get(producto.parentId || producto.id);
+        const rawCod = producto.varianteCodigo || producto.codigo || liveProd?.codigo || '';
+        const codProd = (String(rawCod).toLowerCase() === 'varios' ? '' : String(rawCod)).substring(0, 13);
         const cantNum = Number(producto.cantidad) || 1;
         const precioNum = (Number(producto.precio) || 0) * factorAjustePrecio;
         const subNum = cantNum * precioNum;
 
+        doc.setFont(font, 'normal');
+        doc.setFontSize(7.8);
         const splitDesc = doc.splitTextToSize(descripcionCompleta, cols[1].w - 3);
         const rowLines = Math.max(1, splitDesc.length);
+        const rowHeight = (rowLines * lineH) + (rowPadV * 2);
 
-        // Si supera el límite antes de la caja de totales, agregamos página
-        if (rowY + (rowLines * 4.2) > 194) {
-            doc.addPage();
-            rowY = 20;
+        return { codProd, splitDesc, cantNum, precioNum, subNum, rowHeight };
+    });
+
+    // 2) Distribuir filas en páginas asegurando que la última página SIEMPRE tenga espacio para Totales y nunca quede vacía sin ítems
+    const pagesRows = [];
+    let currentPageRows = [];
+    let currentY = START_ROW_Y;
+
+    for (let i = 0; i < preparedRows.length; i++) {
+        const r = preparedRows[i];
+        if (currentY + r.rowHeight > MAX_TABLE_Y && currentPageRows.length > 0) {
+            pagesRows.push(currentPageRows);
+            currentPageRows = [];
+            currentY = START_ROW_Y;
         }
+        currentPageRows.push(r);
+        currentY += r.rowHeight;
+    }
+    if (currentPageRows.length > 0 || pagesRows.length === 0) {
+        pagesRows.push(currentPageRows);
+    }
 
-        doc.text(codProd, cols[0].x + 1.5, rowY);
-        doc.text(splitDesc, cols[1].x + 1.5, rowY);
-        doc.text(formatFiscalNumber(cantNum), cols[2].x + cols[2].w - 1.5, rowY, { align: 'right' });
-        doc.text('unidades', cols[3].x + (cols[3].w / 2), rowY, { align: 'center' });
-        doc.text(formatFiscalNumber(precioNum), cols[4].x + cols[4].w - 1.5, rowY, { align: 'right' });
-        doc.text('0,00', cols[5].x + (cols[5].w / 2), rowY, { align: 'center' });
-        doc.text('0,00', cols[6].x + cols[6].w - 1.5, rowY, { align: 'right' });
-        doc.text(formatFiscalNumber(subNum), cols[7].x + cols[7].w - 1.5, rowY, { align: 'right' });
+    // Control anti-huérfana: si la última página quedó más abajo que TOTALS_THRESHOLD_Y,
+    // movemos las últimas filas necesarias a una nueva última página para que los totales
+    // queden SIEMPRE acompañados de ítems y nunca en una hoja vacía.
+    const lastPage = pagesRows[pagesRows.length - 1];
+    const lastPageHeight = lastPage.reduce((sum, r) => sum + r.rowHeight, 0);
+    if (START_ROW_Y + lastPageHeight > TOTALS_THRESHOLD_Y && lastPage.length > 1) {
+        const overflowRows = [];
+        let accH = lastPageHeight;
+        // Movemos filas del final hasta que la página anterior cierre limpia y la nueva última página tenga al menos 3 ítems (o los que haya)
+        while (lastPage.length > 1 && (START_ROW_Y + accH > MAX_TABLE_Y || overflowRows.length < Math.min(4, lastPage.length - 1) || START_ROW_Y + accH > TOTALS_THRESHOLD_Y)) {
+            const moved = lastPage.pop();
+            overflowRows.unshift(moved);
+            accH -= moved.rowHeight;
+            if (overflowRows.length >= 4 && START_ROW_Y + accH <= MAX_TABLE_Y) break;
+        }
+        if (overflowRows.length > 0) {
+            pagesRows.push(overflowRows);
+        }
+    }
 
-        rowY += (rowLines * 4.3) + 1.2;
+    // 3) Renderizar cada página con encabezado completo, tabla y barra de transporte si continúa
+    let subtotalAcumulado = 0;
+
+    pagesRows.forEach((rowsDePagina, pageIdx) => {
+        if (pageIdx > 0) {
+            doc.addPage();
+        }
+        drawPageHeader();
+        drawTableHeader();
+
+        let rowY = START_ROW_Y;
+        rowsDePagina.forEach((r, zebraIndex) => {
+            if (zebraIndex % 2 === 1) {
+                doc.setFillColor(248, 250, 252);
+                doc.rect(margin, rowY, contentWidth, r.rowHeight, 'F');
+            }
+            doc.setDrawColor(232, 236, 241);
+            doc.setLineWidth(0.15);
+            doc.line(margin, rowY + r.rowHeight, margin + contentWidth, rowY + r.rowHeight);
+            doc.setDrawColor(0, 0, 0);
+
+            const textBaseY = rowY + rowPadV + 2.35;
+            doc.setTextColor(0, 0, 0);
+
+            doc.setFont(font, 'normal');
+            doc.setFontSize(7.2);
+            doc.text(r.codProd, cols[0].x + 1.5, textBaseY);
+
+            doc.setFontSize(7.8);
+            doc.text(r.splitDesc, cols[1].x + 1.5, textBaseY);
+            doc.text(formatFiscalNumber(r.cantNum), cols[2].x + cols[2].w - 1.5, textBaseY, { align: 'right' });
+            doc.text('unidades', cols[3].x + (cols[3].w / 2), textBaseY, { align: 'center' });
+            doc.text(formatFiscalNumber(r.precioNum), cols[4].x + cols[4].w - 1.5, textBaseY, { align: 'right' });
+            doc.text('0,00', cols[5].x + (cols[5].w / 2), textBaseY, { align: 'center' });
+            doc.text('0,00', cols[6].x + cols[6].w - 1.5, textBaseY, { align: 'right' });
+            doc.setFont(font, 'bold');
+            doc.text(formatFiscalNumber(r.subNum), cols[7].x + cols[7].w - 1.5, textBaseY, { align: 'right' });
+
+            subtotalAcumulado += r.subNum;
+            rowY += r.rowHeight;
+        });
+
+        const isLastPage = pageIdx === pagesRows.length - 1;
+        if (!isLastPage) {
+            drawContinuationBar(subtotalAcumulado, 'Continúa en página siguiente...');
+        }
     });
 
     // =========================================================================
-    // SECCIÓN 5: RECUADRO INFERIOR DE TOTALES, OBSERVACIONES Y GARANTÍA
+    // SECCIÓN 5: RECUADRO INFERIOR DE TOTALES, OBSERVACIONES Y GARANTÍA (ÚLTIMA PÁGINA)
     // =========================================================================
     const totalsBoxY = 198;
     const totalsBoxH = 44;
+    doc.setDrawColor(0, 0, 0);
     doc.setLineWidth(0.35);
     doc.rect(margin, totalsBoxY, contentWidth, totalsBoxH);
 
@@ -802,11 +976,11 @@ export async function generatePDF(ticketId, venta, isNotaCredito = false) {
     const obsMaxW = 112;
     let obsY = totalsBoxY + 5;
 
-    // Resumen de pagos / cuenta corriente / puntos
     const pagosResumen = [];
     if (venta.pagos?.contado > 0) pagosResumen.push(`Contado: ${formatCurrency(venta.pagos.contado)}`);
     if (venta.pagos?.transferencia > 0) pagosResumen.push(`Transf.: ${formatCurrency(venta.pagos.transferencia)}`);
     if (venta.pagos?.debito > 0) pagosResumen.push(`Débito: ${formatCurrency(venta.pagos.debito)}`);
+    if (venta.pagos?.qr > 0) pagosResumen.push(`QR: ${formatCurrency(venta.pagos.qr)}`);
     if (venta.pagos?.credito > 0) pagosResumen.push(`Crédito: ${formatCurrency(venta.pagos.credito)}`);
     if (venta.pagos?.a_cuenta > 0) pagosResumen.push(`A Cuenta: ${formatCurrency(venta.pagos.a_cuenta)}`);
 
@@ -851,66 +1025,12 @@ export async function generatePDF(ticketId, venta, isNotaCredito = false) {
     doc.setTextColor(0, 0, 0);
 
     // =========================================================================
-    // SECCIÓN 6: PIE OFICIAL DE AUTORIZACIÓN ARCA (QR + LOGO ARCA + CAE)
+    // SECCIÓN 6: PASADA FINAL — ESTAMPAR PIE OFICIAL ARCA Y PÁG. X/N EN TODAS LAS HOJAS
     // =========================================================================
-    const footerY = 247;
-
-    if (isFacturaAFIP) {
-        // 1. Código QR Oficial a la izquierda
-        if (afipQrBase64) {
-            doc.addImage(afipQrBase64, 'PNG', margin + 2, footerY + 1, 31, 31, null, 'FAST');
-        }
-
-        // 2. Logo Oficial de ARCA al lado del QR
-        const arcaLogoX = margin + 36;
-        const arcaLogoImg = getArcaLogoBase64();
-        if (arcaLogoImg) {
-            doc.addImage(arcaLogoImg, 'PNG', arcaLogoX, footerY + 2, 29, 11.5, null, 'FAST');
-        } else {
-            doc.setFont(font, 'bold');
-            doc.setFontSize(18);
-            doc.setTextColor(60, 60, 59);
-            doc.text('ARCA', arcaLogoX, footerY + 9);
-            doc.setTextColor(0, 0, 0);
-        }
-
-        // 3. Leyendas Oficiales obligatorias debajo del logo de ARCA
-        doc.setFont(font, 'bolditalic');
-        doc.setFontSize(9.8);
-        doc.text('Comprobante Autorizado', arcaLogoX, footerY + 19.5);
-
-        doc.setFont(font, 'bolditalic');
-        doc.setFontSize(6.2);
-        doc.text('Esta Agencia no se responsabiliza por los datos ingresados en el detalle de la operación', arcaLogoX, footerY + 25);
-
-        // 4. Numeración de página al centro
-        doc.setFont(font, 'bold');
-        doc.setFontSize(9.2);
-        doc.text('Pág. 1/1', pageWidth / 2, footerY + 6.5, { align: 'center' });
-
-        // 5. CAE N° y Fecha de Vto. de CAE a la derecha
-        const vtoStr = String(arcaInfo.CAEFchVto || '');
-        const vtoFormat = vtoStr.length === 8
-            ? `${vtoStr.substring(6, 8)}/${vtoStr.substring(4, 6)}/${vtoStr.substring(0, 4)}`
-            : vtoStr;
-
-        const caeLabelX = 165;
-        const caeValX = 167;
-        doc.setFont(font, 'bold');
-        doc.setFontSize(9.5);
-        doc.text('CAE N°:', caeLabelX, footerY + 5.5, { align: 'right' });
-        doc.setFont(font, 'normal');
-        doc.text(String(arcaInfo.CAE), caeValX, footerY + 5.5);
-
-        doc.setFont(font, 'bold');
-        doc.text('Fecha de Vto. de CAE:', caeLabelX, footerY + 11.5, { align: 'right' });
-        doc.setFont(font, 'normal');
-        doc.text(vtoFormat, caeValX, footerY + 11.5);
-    } else {
-        // Pie para comprobante interno no fiscal
-        doc.setFont(font, 'italic');
-        doc.setFontSize(9);
-        doc.text('Comprobante interno no válido como factura fiscal — ¡Gracias por su compra!', pageWidth / 2, footerY + 10, { align: 'center' });
+    const totalPages = doc.internal.getNumberOfPages();
+    for (let p = 1; p <= totalPages; p++) {
+        doc.setPage(p);
+        drawPageFooter(p, totalPages);
     }
 
     // Crear el PDF asegurando estrictamente el formato application/pdf
