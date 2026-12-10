@@ -119,6 +119,24 @@ function loadData() {
     productos = getProductos() || [];
     productosPlanos = aplanarProductos(productos);
     clientes = getClientes() || [];
+
+    // Sincronizar precios, nombres y costos de los ítems que ya están en el ticket actual
+    if (ticket && ticket.length > 0) {
+        ticket.forEach(item => {
+            if (item.isDeuda) return;
+            const productoActualizado = productosPlanos.find(p => p.id === item.id);
+            if (productoActualizado) {
+                if (!item.precioManual && !item.isGeneric) {
+                    item.precio = Number(productoActualizado.venta) || 0;
+                }
+                item.nombre = productoActualizado.nombre;
+                item.costo = Number(productoActualizado.costo) || 0;
+                item.codigo = productoActualizado.codigo || item.codigo || '';
+                item.total = item.precio * item.cantidad;
+            }
+        });
+    }
+
     renderQuickAccessRubroTabs();
     renderQuickAccessProducts();
     renderTicket();
@@ -1929,6 +1947,7 @@ export async function init() {
                     const realDocId = productoEnTicket.parentId || productoEnTicket.id;
                     const productoOriginal = productosOriginales.find(p => p.id === realDocId);
                     if (productoOriginal) {
+                        productoEnTicket.precioManual = false;
                         const modalInstance = bootstrap.Modal.getInstance(editPriceModalEl);
                         if (modalInstance) modalInstance.hide();
                         await new Promise(resolve => setTimeout(resolve, 200));
