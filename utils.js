@@ -2817,3 +2817,148 @@ export async function promptCrearNuevaMarca(targetSelect = null) {
     }
 }
 
+/**
+ * Busca si un código (SKU / código de barras) ya existe en otro producto o variante
+ * dentro del catálogo en memoria (getProductos()) o en una lista extra (ej. grilla de carga).
+ */
+export function buscarConflictoCodigoProducto(codigo, { excludeProductId = null, extraProductos = [] } = {}) {
+    const norm = String(codigo || '').trim().toLowerCase();
+    if (!norm || norm === 'varios') return { duplicado: false };
+
+    const revisarLista = (lista, origen) => {
+        for (let i = 0; i < lista.length; i++) {
+            const p = lista[i];
+            if (!p) continue;
+            if (excludeProductId && String(p.id) === String(excludeProductId)) continue;
+
+            const codPadre = String(p.codigo || '').trim().toLowerCase();
+            if (codPadre && codPadre !== 'varios' && codPadre === norm) {
+                return {
+                    duplicado: true,
+                    tipo: 'producto',
+                    nombre: p.nombre || 'Otro producto',
+                    codigo: p.codigo,
+                    origen,
+                    producto: p
+                };
+            }
+
+            if (p.tieneVariantes && Array.isArray(p.variantes)) {
+                for (let j = 0; j < p.variantes.length; j++) {
+                    const v = p.variantes[j];
+                    const codVar = String(v?.codigo || '').trim().toLowerCase();
+                    if (codVar && codVar === norm) {
+                        return {
+                            duplicado: true,
+                            tipo: 'variante',
+                            nombre: `${p.nombre || 'Otro producto'}${v.nombre ? ` (${v.nombre})` : ''}`,
+                            codigo: v.codigo,
+                            origen,
+                            producto: p
+                        };
+                    }
+                }
+            }
+        }
+        return null;
+    };
+
+    const enExtra = revisarLista(extraProductos || [], 'la grilla de preparación');
+    if (enExtra) return enExtra;
+
+    const enCatalogo = revisarLista(getProductos() || [], 'el catálogo');
+    if (enCatalogo) return enCatalogo;
+
+    return { duplicado: false };
+}
+
+/**
+ * Valida visualmente en tiempo real todos los inputs `.var-codigo` de una tabla de variantes:
+ * 1) Detecta códigos repetidos entre las propias variantes del mismo producto.
+ * 2) Detecta colisiones contra cualquier otro producto o variante existente en el sistema.
+ * Marca cada input con `is-invalid` / `is-valid` y muestra un mensaje claro justo debajo.
+ */
+export function validarCodigosVariantesEnTabla(tbodyEl, { excludeProductId = null, extraProductos = [] } = {}) {
+    if (!tbodyEl) return { valido: true, conflictos: [] };
+
+    const inputs = Array.from(tbodyEl.querySelectorAll('tr:not(.variant-settings-row) .var-codigo'));
+    const conteoLocal = new Map();
+
+    inputs.forEach(inp => {
+        const norm = inp.value.trim().toLowerCase();
+        if (norm && norm !== 'varios') {
+            conteoLocal.set(norm, (conteoLocal.get(norm) || 0) + 1);
+        }
+    });
+
+    const conflictos = [];
+
+    inputs.forEach(inp => {
+        const raw = inp.value.trim();
+        const norm = raw.toLowerCase();
+        const td = inp.parentElement;
+        let fb = td ? td.querySelector('.var-codigo-feedback') : null;
+        if (!fb && td) {
+            fb = document.createElement('div');
+            fb.className = 'var-codigo-feedback small fw-semibold mt-1';
+            fb.style.fontSize = '0.72rem';
+            fb.style.lineHeight = '1.2';
+            td.appendChild(fb);
+        }
+
+        if (!norm) {
+            inp.classList.remove('is-invalid', 'is-valid');
+            if (fb) { fb.textContent = ''; fb.classList.add('d-none'); }
+            return;
+        }
+
+        if (norm === 'varios') {
+            inp.classList.add('is-invalid');
+            inp.classList.remove('is-valid');
+            const msg = 'No podés usar "VARIOS" como código de variante.';
+            if (fb) {
+                fb.innerHTML = `<i class="fas fa-exclamation-circle me-1"></i>${msg}`;
+                fb.className = 'var-codigo-feedback text-danger small fw-semibold mt-1';
+            }
+            conflictos.push({ input: inp, codigo: raw, mensaje: msg });
+            return;
+        }
+
+        if ((conteoLocal.get(norm) || 0) > 1) {
+            inp.classList.add('is-invalid');
+            inp.classList.remove('is-valid');
+            const msg = 'Código repetido con otra variante de este producto.';
+            if (fb) {
+                fb.innerHTML = `<i class="fas fa-exclamation-triangle me-1"></i>${msg}`;
+                fb.className = 'var-codigo-feedback text-danger small fw-semibold mt-1';
+            }
+            conflictos.push({ input: inp, codigo: raw, mensaje: `El código "${raw}" está repetido entre dos variantes de este mismo producto.` });
+            return;
+        }
+
+        const conflicto = buscarConflictoCodigoProducto(raw, { excludeProductId, extraProductos });
+        if (conflicto.duplicado) {
+            inp.classList.add('is-invalid');
+            inp.classList.remove('is-valid');
+            const msgCorto = `Ya existe en: "${conflicto.nombre}" (${conflicto.origen}).`;
+            if (fb) {
+                fb.innerHTML = `<i class="fas fa-ban me-1"></i>${msgCorto}`;
+                fb.className = 'var-codigo-feedback text-danger small fw-semibold mt-1';
+            }
+            conflictos.push({
+                input: inp,
+                codigo: raw,
+                mensaje: `El código "${raw}" ya pertenece a "${conflicto.nombre}" en ${conflicto.origen}.`
+            });
+            return;
+        }
+
+        inp.classList.remove('is-invalid');
+        inp.classList.add('is-valid');
+        if (fb) { fb.textContent = ''; fb.classList.add('d-none'); }
+    });
+
+    return { valido: conflictos.length === 0, conflictos };
+}
+
+

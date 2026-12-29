@@ -124,7 +124,7 @@ function loadData() {
     if (ticket && ticket.length > 0) {
         ticket.forEach(item => {
             if (item.isDeuda) return;
-            const productoActualizado = productosPlanos.find(p => p.id === item.id);
+            const productoActualizado = productosPlanos.find(p => p.id === item.id || (item.parentId && p.id === item.parentId));
             if (productoActualizado) {
                 if (!item.precioManual && !item.isGeneric) {
                     item.precio = Number(productoActualizado.venta) || 0;
@@ -132,6 +132,8 @@ function loadData() {
                 item.nombre = productoActualizado.nombre;
                 item.costo = Number(productoActualizado.costo) || 0;
                 item.codigo = productoActualizado.codigo || item.codigo || '';
+                item.rubro = productoActualizado.rubro || item.rubro || '';
+                item.marca = productoActualizado.marca || item.marca || '';
                 item.total = item.precio * item.cantidad;
             }
         });
@@ -690,6 +692,8 @@ function addProductToTicket(productId) {
                 isVariant: producto.isVariant || false,
                 varianteCodigo: producto.varianteCodigo || null,
                 codigo: producto.codigo || '',
+                rubro: producto.rubro || '',
+                marca: producto.marca || '',
                 nombre: producto.nombre,
                 precio: Number(producto.venta) || 0,
                 costo: Number(producto.costo) || 0,
@@ -1244,7 +1248,15 @@ async function finalizarVentaV2() {
                 montoDeudaCobrada,
                 descuentoAplicado: montoDesc,
                 productos: productosParaGuardar.map(item => {
-                    const pRef = productosPlanos.find(p => p.id === item.id);
+                    const pRef = productosPlanos.find(p => p.id === item.id)
+                        || (item.parentId ? productosPlanos.find(p => p.id === item.parentId) : null)
+                        || (item.parentId ? productos.find(p => p.id === item.parentId) : null);
+                    const rubroReal = item.isDeuda
+                        ? 'Cuenta Corriente'
+                        : (item.rubro || pRef?.rubro || 'Desconocido');
+                    const marcaReal = item.isDeuda
+                        ? 'Cobro Deuda'
+                        : (item.marca || pRef?.marca || 'Desconocido');
                     return {
                         id: item.parentId || item.id,
                         codigo: item.varianteCodigo || item.codigo || pRef?.codigo || '',
@@ -1255,8 +1267,8 @@ async function finalizarVentaV2() {
                         precio: item.precio,
                         costo: item.costo,
                         cantidad: item.cantidad,
-                        rubro: item.isDeuda ? 'Cuenta Corriente' : (pRef?.rubro || 'Desconocido'),
-                        marca: item.isDeuda ? 'Cobro Deuda' : (pRef?.marca || 'Desconocido')
+                        rubro: rubroReal,
+                        marca: marcaReal
                     };
                 }),
                 pagos: {
@@ -1535,17 +1547,21 @@ function setCheckoutSuccessUIV2(venta, docId) {
 
     if (modalFooter) {
         modalFooter.style.display = 'flex';
-        modalFooter.className = 'modal-footer justify-content-center border-0 pt-0 pb-4 flex-wrap gap-2';
+        modalFooter.className = 'modal-footer flex-column align-items-center border-0 pt-1 pb-4 px-3 gap-2';
 
         const arcaBtnHtml = venta.facturadoEnArca
-            ? `<span class="badge bg-info text-dark p-3 fs-6 rounded-pill shadow-sm"><i class="fas fa-check-circle me-1"></i>ARCA</span>`
-            : `<button type="button" id="v2-btn-facturar-ahora" class="btn btn-outline-info btn-lg rounded-pill px-4 fw-bold shadow-sm"><i class="fas fa-file-invoice me-2"></i>Facturar ARCA</button>`;
+            ? `<span class="badge bg-info text-white px-4 py-2 fs-6 rounded-pill shadow-sm d-inline-flex align-items-center" title="Facturado en ARCA"><i class="fas fa-check-circle me-2"></i>ARCA</span>`
+            : `<button type="button" id="v2-btn-facturar-ahora" class="btn btn-info text-white rounded-pill px-4 py-2 shadow-sm fw-semibold" title="Facturar en ARCA"><i class="fas fa-file-invoice me-2"></i>ARCA</button>`;
 
         modalFooter.innerHTML = `
-            <button type="button" id="btnImprimirTicketModal" class="btn btn-success btn-lg rounded-pill px-4 shadow-sm"><i class="fas fa-print me-2"></i>Ticket</button>
-            <button type="button" id="btnGenerarTicketModal" class="btn btn-primary btn-lg rounded-pill px-4 shadow-sm"><i class="fas fa-file-pdf me-2"></i>PDF (A4)</button>
-            ${arcaBtnHtml}
-            <button type="button" id="btnConfirmacionVentaOK" class="btn btn-secondary btn-lg rounded-pill px-4 shadow-sm" data-bs-dismiss="modal">OK (<span id="venta-exitosa-countdown">10</span>)</button>
+            <div class="d-flex justify-content-center align-items-center flex-wrap gap-2 w-100">
+                ${arcaBtnHtml}
+                <button type="button" id="btnGenerarTicketModal" class="btn btn-outline-danger rounded-pill px-4 py-2 shadow-sm"><i class="fas fa-file-pdf me-2"></i>Ver PDF</button>
+                <button type="button" id="btnImprimirTicketModal" class="btn btn-outline-dark rounded-pill px-4 py-2 shadow-sm"><i class="fas fa-print me-2"></i>Imprimir</button>
+            </div>
+            <div class="w-100 text-center mt-1">
+                <button type="button" id="btnConfirmacionVentaOK" class="btn btn-primary rounded-pill px-4 py-2 fw-bold shadow-sm" style="min-width: 140px; font-variant-numeric: tabular-nums;" data-bs-dismiss="modal">Aceptar (<span id="venta-exitosa-countdown">10</span>)</button>
+            </div>
         `;
 
         modalFooter.querySelector('#btnImprimirTicketModal').onclick = () => printThermalTicket(venta.ticketId, venta);
@@ -2099,6 +2115,9 @@ export async function init() {
             ticket.push({
                 id: `${genericProductToAdd.id}_${Date.now()}`,
                 parentId: genericProductToAdd.parentId || genericProductToAdd.id,
+                codigo: genericProductToAdd.codigo || '',
+                rubro: genericProductToAdd.rubro || '',
+                marca: genericProductToAdd.marca || '',
                 nombre: genericProductToAdd.nombre,
                 precio,
                 costo: 0,

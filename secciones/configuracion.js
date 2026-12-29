@@ -15,6 +15,7 @@ let saveCommissionButton;
 // --- INICIO DE LA MODIFICACIÓN: Nuevos elementos del DOM ---
 let companyNameInput, companyRazonSocialInput, companyAddressInput, companyCuitInput, companyIibbInput, companyStartDateInput, companyPhoneInput, companyIvaInput, companyEmailInput, companyLogoInput, userEmailInput, userRoleSelect, btnAddUser, usersTableBody;
 let saveCompanyButton;
+let defaultProfitMarginInput, saveDefaultProfitMarginButton;
 let autoPrintTicketCheck, savePrintingButton;
 let loyaltyPercentageInput, loyaltyPrintCheck, loyaltyExpirationCheck, loyaltyExpirationDaysInput, btnSaveLoyalty;
 let arcaAutoContado, arcaAutoTransferencia, arcaAutoDebito, arcaAutoQR, arcaAutoCredito, btnSaveArca; // <-- NUEVO ARCA
@@ -37,6 +38,9 @@ async function loadConfiguration() {
             const configData = docSnap.data();
             // Cargar configuración de comisión
             commissionInput.value = configData.commissionPercentage || 1;
+            if (defaultProfitMarginInput) {
+                defaultProfitMarginInput.value = configData.defaultProfitMargin ?? 75;
+            }
             
             // Cargar configuración de impresión
             if (autoPrintTicketCheck) {
@@ -290,6 +294,32 @@ async function saveCommissionPercentage() {
     } finally {
         saveCommissionButton.disabled = false;
         saveCommissionButton.innerHTML = originalHtml;
+    }
+}
+
+/**
+ * Guarda el margen de ganancia por defecto para productos nuevos en Firestore.
+ */
+async function saveDefaultProfitMargin() {
+    const newValue = parseFloat(defaultProfitMarginInput.value);
+    if (isNaN(newValue) || newValue < 0) {
+        showAlertModal("Por favor, ingresa un porcentaje de ganancia válido (0 o mayor).", "Valor inválido");
+        return;
+    }
+
+    const originalHtml = saveDefaultProfitMarginButton.innerHTML;
+    saveDefaultProfitMarginButton.disabled = true;
+    saveDefaultProfitMarginButton.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Guardando...';
+
+    try {
+        await setDoc(configRef, { defaultProfitMargin: newValue }, { merge: true });
+        showToast(`Margen de ganancia por defecto guardado (${newValue}%).`);
+    } catch (error) {
+        console.error("Error al guardar margen de ganancia por defecto:", error);
+        showAlertModal("No se pudo guardar el margen de ganancia por defecto.", "Error");
+    } finally {
+        saveDefaultProfitMarginButton.disabled = false;
+        saveDefaultProfitMarginButton.innerHTML = originalHtml;
     }
 }
 
@@ -682,6 +712,8 @@ export async function init() {
 
     autoPrintTicketCheck = document.getElementById('config-auto-print-ticket');
     savePrintingButton = document.getElementById('btn-guardar-impresion');
+    defaultProfitMarginInput = document.getElementById('config-default-profit-margin');
+    saveDefaultProfitMarginButton = document.getElementById('btn-guardar-ganancia-defecto');
     
     // Loyalty Elements (Asumiendo que agregarás el HTML correspondiente en configuracion.html)
     loyaltyPercentageInput = document.getElementById('config-loyalty-percentage');
@@ -732,6 +764,9 @@ export async function init() {
     if (btnGenerarBackup) btnGenerarBackup.addEventListener('click', generarBackupCompleto);
 
     saveCommissionButton.addEventListener('click', saveCommissionPercentage);
+    if (saveDefaultProfitMarginButton) {
+        saveDefaultProfitMarginButton.addEventListener('click', saveDefaultProfitMargin);
+    }
     if (saveCompanyButton) {
         saveCompanyButton.addEventListener('click', saveCompanyInfo);
     }

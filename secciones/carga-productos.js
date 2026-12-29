@@ -2,8 +2,13 @@
 import { db, functions } from '../firebase.js';
 import { collection, writeBatch, doc, getDocs, query, where, addDoc, orderBy, Timestamp } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore.js";
 import { httpsCallable } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-functions.js";
-import { showAlertModal, showConfirmationModal, roundUpToNearest50, formatCurrency, normalizeString, capitalizeFirstLetter, showToast, fetchAndSquareImageUrl, showInputModal, populateRubroSelect, promptCrearNuevoRubro, getListaRubrosOficiales, populateMarcaSelect, promptCrearNuevaMarca, getListaMarcasOficiales } from '../utils.js';
-import { getProductos, getMarcas, getColores, getRubros } from './dataManager.js';
+import { showAlertModal, showConfirmationModal, roundUpToNearest50, formatCurrency, normalizeString, capitalizeFirstLetter, showToast, fetchAndSquareImageUrl, showInputModal, populateRubroSelect, promptCrearNuevoRubro, getListaRubrosOficiales, populateMarcaSelect, promptCrearNuevaMarca, getListaMarcasOficiales, buscarConflictoCodigoProducto, validarCodigosVariantesEnTabla } from '../utils.js';
+import { getProductos, getMarcas, getColores, getRubros, getAppConfig } from './dataManager.js';
+
+function getDefaultProfitMargin() {
+    const v = parseFloat(getAppConfig()?.defaultProfitMargin);
+    return (!isNaN(v) && v >= 0) ? v : 75;
+}
 // --- ESTADO Y ELEMENTOS DEL DOM ---
 let productosEnPreparacion = [];
 let modoFormulario = 'nuevo';
@@ -64,6 +69,7 @@ export async function init() {
     grillaBody = document.getElementById('grilla-productos');
     contadorProductos = document.getElementById('contador-productos');
     grillaVaciaMsg = document.getElementById('grilla-vacia-mensaje');
+    if (prodGanancia) prodGanancia.value = getDefaultProfitMargin();
     datalistMarcas = document.getElementById('marcas-list-carga');
     datalistColores = document.getElementById('colores-list-carga');
     datalistRubros = document.getElementById('rubros-list-carga');
@@ -671,11 +677,26 @@ function agregarFilaVariante(variante = null) {
         }
     });
     
+    const validarVariantesCarga = () => validarCodigosVariantesEnTabla(variantesTbody, {
+        excludeProductId: productoEnEdicionId,
+        extraProductos: productosEnPreparacion
+    });
     trMain.querySelector('.var-nombre').addEventListener('input', renderImagenesPreview);
-    trMain.querySelector('.btn-remove-variante').addEventListener('click', () => { trMain.remove(); trSettings.remove(); renderImagenesPreview(); });
+    const varCodInput = trMain.querySelector('.var-codigo');
+    if (varCodInput) {
+        varCodInput.addEventListener('input', validarVariantesCarga);
+        varCodInput.addEventListener('blur', validarVariantesCarga);
+    }
+    trMain.querySelector('.btn-remove-variante').addEventListener('click', () => {
+        trMain.remove();
+        trSettings.remove();
+        renderImagenesPreview();
+        validarVariantesCarga();
+    });
     variantesTbody.appendChild(trMain);
     variantesTbody.appendChild(trSettings);
     renderImagenesPreview();
+    validarVariantesCarga();
 }
 
 
@@ -950,6 +971,20 @@ async function agregarProductoAGrilla(duplicarDespues = false) {
             showToast("Las opciones de las variantes no pueden repetirse (Ej: No puede haber dos 'Rojo').", "fa-exclamation-triangle", "#f6c23e");
             return;
         }
+
+        const validacionCodigos = validarCodigosVariantesEnTabla(variantesTbody, {
+            excludeProductId: productoEnEdicionId,
+            extraProductos: productosEnPreparacion
+        });
+        if (!validacionCodigos.valido) {
+            const primero = validacionCodigos.conflictos[0];
+            if (primero?.input) {
+                primero.input.focus();
+                primero.input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+            showToast(`Código duplicado: ${primero.mensaje}`, "fa-ban", "#dc3545");
+            return;
+        }
     }
 
     // --- INICIO DE LA CORRECCIÓN ---
@@ -964,7 +999,7 @@ async function agregarProductoAGrilla(duplicarDespues = false) {
         costoPrincipal = variantes[0].costo;
         ventaPrincipal = variantes[0].venta;
     }
-    const gananciaPrincipal = costoPrincipal > 0 ? ((ventaPrincipal - costoPrincipal) / costoPrincipal) * 100 : 75;
+    const gananciaPrincipal = costoPrincipal > 0 ? ((ventaPrincipal - costoPrincipal) / costoPrincipal) * 100 : getDefaultProfitMargin();
     // --- FIN DE LA CORRECCIÓN ---
 
     isVerifyingCodigo = true;
@@ -1045,7 +1080,7 @@ function limpiarFormulario() {
     if (prodImagenUrlInput) prodImagenUrlInput.value = '';
     // --- INICIO DE LA MODIFICACIÓN: Porcentaje por defecto ---
     if (prodGanancia) {
-        prodGanancia.value = '75';
+        prodGanancia.value = String(getDefaultProfitMargin());
     }
     const warnEl = document.getElementById('prod-rubro-warning');
     if (warnEl) warnEl.classList.add('d-none');
@@ -1137,7 +1172,7 @@ function poblarFormulario(producto, modoDuplicar = false) {
     if (producto.costo > 0) {
         prodGanancia.value = ((producto.venta - producto.costo) / producto.costo * 100).toFixed(2);
     } else {
-        prodGanancia.value = 75;
+        prodGanancia.value = getDefaultProfitMargin();
     }
     if (modoDuplicar) {
         form.classList.add('duplicando');
@@ -1193,20 +1228,18 @@ function handleEliminar(id) {
 }
 
 async function verificarCodigoExistente(codigo, idExcluir = null) {
-    // Primero busca en la grilla local
-    const enGrilla = productosEnPreparacion.find(p => p.codigo === codigo && p.id !== idExcluir);
-    if (enGrilla) return { existe: true, origen: 'la grilla de preparación' };
-
-    // Luego busca en la base de datos
-    const productosEnBD = getProductos();
-    const docEncontrado = productosEnBD.find(p => p.codigo === codigo || (p.tieneVariantes && p.variantes?.some(v => v.codigo === codigo)));
-
-    if (docEncontrado) {
-        if (docEncontrado.id !== idExcluir) {
-            return { existe: true, origen: 'la base de datos', data: docEncontrado };
-        }
+    const conflicto = buscarConflictoCodigoProducto(codigo, {
+        excludeProductId: idExcluir,
+        extraProductos: productosEnPreparacion
+    });
+    if (conflicto.duplicado) {
+        return {
+            existe: true,
+            origen: conflicto.origen === 'el catálogo' ? 'la base de datos' : conflicto.origen,
+            nombre: conflicto.nombre,
+            data: conflicto.producto
+        };
     }
-
     return { existe: false };
 }
 

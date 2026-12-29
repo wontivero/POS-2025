@@ -1,11 +1,16 @@
 // secciones/productos.js
-import { getCollection, saveDocument, deleteDocument, formatCurrency, getTodayDate, updateDocument, capitalizeFirstLetter, showAlertModal, showConfirmationModal, roundUpToNearest50, normalizeString, showToast, fetchAndSquareImageUrl, showProgressModal, showInputModal, populateRubroSelect, promptCrearNuevoRubro, populateMarcaSelect, promptCrearNuevaMarca, findSimilarRubro, levenshteinDistance, getListaRubrosOficiales, getListaMarcasOficiales } from '../utils.js';
+import { getCollection, saveDocument, deleteDocument, formatCurrency, getTodayDate, updateDocument, capitalizeFirstLetter, showAlertModal, showConfirmationModal, roundUpToNearest50, normalizeString, showToast, fetchAndSquareImageUrl, showProgressModal, showInputModal, populateRubroSelect, promptCrearNuevoRubro, populateMarcaSelect, promptCrearNuevaMarca, findSimilarRubro, levenshteinDistance, getListaRubrosOficiales, getListaMarcasOficiales, buscarConflictoCodigoProducto, validarCodigosVariantesEnTabla } from '../utils.js';
 import { getFirestore, collection, onSnapshot, query, orderBy, getDocs, writeBatch, Timestamp, doc, where, addDoc, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore.js";
 import { functions } from '../firebase.js';
 import { httpsCallable } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-functions.js";
 import { getProductos, getMarcas, getColores, getRubros, getAppConfig } from './dataManager.js';
 
 const db = getFirestore();
+
+function getDefaultProfitMargin() {
+    const v = parseFloat(getAppConfig()?.defaultProfitMargin);
+    return (!isNaN(v) && v >= 0) ? v : 75;
+}
 
 // --- Estado de la Sección de Productos ---
 let listaCompletaProductos = [];
@@ -773,11 +778,23 @@ function agregarFilaVarianteModal(variante = null) {
         }
     });
 
+    const validarVariantesModal = () => validarCodigosVariantesEnTabla(modalVariantesTbody, { excludeProductId: productoId?.value || null });
     trMain.querySelector('.var-nombre').addEventListener('input', renderModalImagenesPreview);
-    trMain.querySelector('.btn-remove-variante').addEventListener('click', () => { trMain.remove(); trSettings.remove(); renderModalImagenesPreview(); });
+    const varCodInput = trMain.querySelector('.var-codigo');
+    if (varCodInput) {
+        varCodInput.addEventListener('input', validarVariantesModal);
+        varCodInput.addEventListener('blur', validarVariantesModal);
+    }
+    trMain.querySelector('.btn-remove-variante').addEventListener('click', () => {
+        trMain.remove();
+        trSettings.remove();
+        renderModalImagenesPreview();
+        validarVariantesModal();
+    });
     modalVariantesTbody.appendChild(trMain);
     modalVariantesTbody.appendChild(trSettings);
     renderModalImagenesPreview();
+    validarVariantesModal();
 }
 
 async function handleFormSubmit(e) {
@@ -828,6 +845,31 @@ async function handleFormSubmit(e) {
         if (nombresUnicos.size !== variantes.length) {
             showToast("Las opciones de las variantes no pueden repetirse (Ej: No puede haber dos 'Rojo').", "fa-exclamation-triangle", "#f6c23e");
             return;
+        }
+
+        const validacionCodigos = validarCodigosVariantesEnTabla(modalVariantesTbody, { excludeProductId: id || null });
+        if (!validacionCodigos.valido) {
+            const primero = validacionCodigos.conflictos[0];
+            if (primero?.input) {
+                primero.input.focus();
+                primero.input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+            showToast(`Código duplicado: ${primero.mensaje}`, "fa-ban", "#dc3545");
+            return;
+        }
+    } else {
+        const codigoSimple = productoCodigo ? productoCodigo.value.trim() : '';
+        if (codigoSimple) {
+            const conflictoSimple = buscarConflictoCodigoProducto(codigoSimple, { excludeProductId: id || null });
+            if (conflictoSimple.duplicado) {
+                if (productoCodigo) {
+                    productoCodigo.classList.add('is-invalid');
+                    productoCodigo.focus();
+                }
+                showToast(`El código "${codigoSimple}" ya pertenece a "${conflictoSimple.nombre}".`, "fa-ban", "#dc3545");
+                return;
+            }
+            if (productoCodigo) productoCodigo.classList.remove('is-invalid');
         }
     }
 
@@ -1129,7 +1171,7 @@ function updatePorcentajeField() {
     } else if (costo === 0 && venta > 0) {
         porcentaje = "100+";
     } else if (costo === 0 && venta === 0) {
-        porcentaje = productoPorcentaje.value.replace('%', '') || '75';
+        porcentaje = productoPorcentaje.value.replace('%', '') || String(getDefaultProfitMargin());
     }
     calcularPrecioWeb(); // <-- CORRECCIÓN: Llamamos al recálculo web aquí.
     productoPorcentaje.value = `${porcentaje}%`;
@@ -1593,7 +1635,7 @@ function abrirProductoModal(modo, producto = null) {
         productoStock.value = producto.stock ?? 0;
         productoStockMinimo.value = producto.stockMinimo ?? 0;
         document.getElementById('producto-generico').checked = producto.isGeneric ?? false;
-        document.getElementById('producto-margen-generico').value = producto.genericProfitMargin ?? 70;
+        document.getElementById('producto-margen-generico').value = producto.genericProfitMargin ?? getDefaultProfitMargin();
         document.getElementById('producto-destacado').checked = producto.isFeatured ?? false;
         
         if (modalProductoTieneVariantes) {
@@ -1725,7 +1767,10 @@ function resetProductoModal() {
     if (productoEnOfertaWeb) productoEnOfertaWeb.checked = false;
     // --- INICIO DE LA MODIFICACIÓN: Porcentaje por defecto ---
     if (productoPorcentaje) {
-        productoPorcentaje.value = '75';
+        const defMargin = String(getDefaultProfitMargin());
+        productoPorcentaje.value = defMargin;
+        const margenGenEl = document.getElementById('producto-margen-generico');
+        if (margenGenEl) margenGenEl.value = defMargin;
     }
     // --- FIN DE LA MODIFICACIÓN ---
     if (productoOfertaFields) productoOfertaFields.style.display = 'none';

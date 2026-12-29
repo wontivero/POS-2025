@@ -222,7 +222,8 @@ export async function init() {
         if (!activeProduct) return;
         const newCosto = parseFloat(inCosto.value) || 0;
         let margin = parseFloat(inGanancia.value) / 100;
-        if (isNaN(margin)) margin = 0.75; // Fallback if ganancia is empty
+        const defMarginPct = parseFloat(getAppConfig()?.defaultProfitMargin);
+        if (isNaN(margin)) margin = (!isNaN(defMarginPct) && defMarginPct >= 0 ? defMarginPct : 75) / 100;
         inVenta.value = roundUpToNearest50(newCosto * (1 + margin));
     });
 
@@ -269,9 +270,20 @@ export async function init() {
         productosModule.abrirProductoModal('editar', fullProduct);
     });
 
-    document.addEventListener('productos-updated', () => {
-        productosPlanos = aplanarProductos(getProductos());
-    });
+    if (!window.recepcionProductosListenerAttached) {
+        document.addEventListener('productos-updated', () => {
+            if (!document.getElementById('recepcionCardActive')) return;
+            productosPlanos = aplanarProductos(getProductos());
+            if (activeProduct && cardActive && !cardActive.classList.contains('d-none')) {
+                const actualizado = productosPlanos.find(p => p.id === activeProduct.id)
+                    || (activeProduct.parentId ? productosPlanos.find(p => p.parentId === activeProduct.parentId) : null);
+                if (actualizado) {
+                    cargarProductoEnTarjeta(actualizado);
+                }
+            }
+        });
+        window.recepcionProductosListenerAttached = true;
+    }
 }
 
 function initLogsListener() {
