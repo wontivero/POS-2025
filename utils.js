@@ -2961,4 +2961,113 @@ export function validarCodigosVariantesEnTabla(tbodyEl, { excludeProductId = nul
     return { valido: conflictos.length === 0, conflictos };
 }
 
+/**
+ * Inicializa los controles reversibles de +21% IVA y +10.5% IVA junto a un input de Costo.
+ * - Al activar un porcentaje: guarda el costo neto base, aplica el IVA, dispara el evento `input`
+ *   para recalcular el Precio de Venta y muestra el botón activo en verde con tilde + nota del neto.
+ * - Al cambiar de 21% a 10.5% (o viceversa): recalcula sobre el neto base sin acumular IVA sobre IVA.
+ * - Al volver a tocar el porcentaje activo: deshace y restaura el costo neto exacto.
+ * - Si el usuario edita el número a mano: resetea automáticamente el estado visual.
+ */
+export function initCostoIvaControls(costoInputEl, containerEl) {
+    if (!costoInputEl || !containerEl) return { reset: () => {} };
+
+    containerEl.innerHTML = `
+        <div class="iva-controls-bar">
+            <button type="button" class="iva-pill-btn" data-iva="21" title="Sumar 21% de IVA al costo (clic de nuevo para deshacer)">+21% IVA</button>
+            <button type="button" class="iva-pill-btn" data-iva="10.5" title="Sumar 10.5% de IVA al costo (clic de nuevo para deshacer)">+10.5%</button>
+        </div>
+        <div class="iva-base-hint d-none"></div>
+    `;
+
+    const buttons = Array.from(containerEl.querySelectorAll('.iva-pill-btn'));
+    const hintEl = containerEl.querySelector('.iva-base-hint');
+
+    let activeRate = null; // null | 21 | 10.5
+    let baseNeto = null;
+    let isUpdatingProgrammatically = false;
+
+    const updateUI = () => {
+        buttons.forEach(btn => {
+            const rate = parseFloat(btn.dataset.iva);
+            const isActive = activeRate === rate;
+            btn.classList.toggle('active', isActive);
+            btn.innerHTML = isActive
+                ? `<i class="fas fa-check me-1"></i>+${rate}%`
+                : (rate === 21 ? '+21% IVA' : `+${rate}%`);
+        });
+
+        if (activeRate !== null && baseNeto !== null && hintEl) {
+            const netoStr = Number.isInteger(baseNeto)
+                ? baseNeto.toLocaleString('es-AR')
+                : baseNeto.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            hintEl.textContent = `Neto $${netoStr} + ${activeRate}% IVA`;
+            hintEl.classList.remove('d-none');
+        } else if (hintEl) {
+            hintEl.textContent = '';
+            hintEl.classList.add('d-none');
+        }
+    };
+
+    const reset = () => {
+        activeRate = null;
+        baseNeto = null;
+        updateUI();
+    };
+
+    const setCostoValue = (val) => {
+        isUpdatingProgrammatically = true;
+        costoInputEl.value = Number.isInteger(val) ? String(val) : val.toFixed(2);
+        costoInputEl.dispatchEvent(new Event('input', { bubbles: true }));
+        isUpdatingProgrammatically = false;
+    };
+
+    buttons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const rate = parseFloat(btn.dataset.iva);
+            const currentVal = parseFloat(costoInputEl.value);
+
+            // Si toca el mismo botón ya activo -> deshace y vuelve al neto original
+            if (activeRate === rate && baseNeto !== null) {
+                const restore = baseNeto;
+                activeRate = null;
+                baseNeto = null;
+                setCostoValue(restore);
+                updateUI();
+                return;
+            }
+
+            // Si todavía no había IVA aplicado, tomamos el valor actual como neto base
+            if (activeRate === null) {
+                if (isNaN(currentVal) || currentVal <= 0) {
+                    showToast('Ingresá primero un costo mayor a 0 para aplicarle IVA.', 'fa-info-circle', '#0dcaf0');
+                    costoInputEl.focus();
+                    return;
+                }
+                baseNeto = currentVal;
+            }
+
+            activeRate = rate;
+            const conIva = Math.round(baseNeto * (1 + rate / 100) * 100) / 100;
+            setCostoValue(conIva);
+            updateUI();
+        });
+    });
+
+    // Si el usuario escribe a mano un costo nuevo, limpiamos el estado de IVA aplicado
+    if (!costoInputEl._ivaInputBound) {
+        costoInputEl.addEventListener('input', () => {
+            if (!isUpdatingProgrammatically && activeRate !== null) {
+                reset();
+            }
+        });
+        costoInputEl._ivaInputBound = true;
+    }
+
+    costoInputEl._resetIvaControls = reset;
+    updateUI();
+    return { reset };
+}
+
+
 

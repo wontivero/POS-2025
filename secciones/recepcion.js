@@ -3,7 +3,7 @@ import { getFirestore, doc, updateDoc, increment, collection, query, orderBy, li
 import { db } from '../firebase.js';
 import { getProductos, getRubros, getMarcas, getAppConfig } from './dataManager.js';
 import { getActiveUserProfile } from '../app.js';
-import { formatCurrency, roundUpToNearest50, showToast, showConfirmationModal, normalizeString, capitalizeFirstLetter, populateRubroSelect, promptCrearNuevoRubro, populateMarcaSelect, promptCrearNuevaMarca } from '../utils.js';
+import { formatCurrency, roundUpToNearest50, showToast, showConfirmationModal, normalizeString, capitalizeFirstLetter, populateRubroSelect, promptCrearNuevoRubro, populateMarcaSelect, promptCrearNuevaMarca, initCostoIvaControls } from '../utils.js';
 
 let productosPlanos = [];
 let barcodeMapRecepcion = new Map();
@@ -91,6 +91,7 @@ export async function init() {
     elStockActual = document.getElementById('recepcionStockActual');
     
     inCosto = document.getElementById('recepcionCosto');
+    initCostoIvaControls(inCosto, document.getElementById('recepcionCostoIvaControls'));
     inGanancia = document.getElementById('recepcionGanancia');
     inVenta = document.getElementById('recepcionVenta');
     inRubro = document.getElementById('recepcionRubro');
@@ -498,6 +499,9 @@ async function handleSearchKeydown(e) {
 
 function cargarProductoEnTarjeta(producto) {
     activeProduct = producto;
+    if (inCosto && typeof inCosto._resetIvaControls === 'function') {
+        inCosto._resetIvaControls();
+    }
     cardEmpty.classList.add('d-none');
     cardActive.classList.remove('d-none');
     
@@ -801,6 +805,9 @@ function renderHistorial() {
 
 function limpiarPantalla() {
     activeProduct = null;
+    if (inCosto && typeof inCosto._resetIvaControls === 'function') {
+        inCosto._resetIvaControls();
+    }
     cardActive.classList.add('d-none');
     cardEmpty.classList.remove('d-none');
     searchInput.value = '';

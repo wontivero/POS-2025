@@ -1,5 +1,5 @@
 // secciones/productos.js
-import { getCollection, saveDocument, deleteDocument, formatCurrency, getTodayDate, updateDocument, capitalizeFirstLetter, showAlertModal, showConfirmationModal, roundUpToNearest50, normalizeString, showToast, fetchAndSquareImageUrl, showProgressModal, showInputModal, populateRubroSelect, promptCrearNuevoRubro, populateMarcaSelect, promptCrearNuevaMarca, findSimilarRubro, levenshteinDistance, getListaRubrosOficiales, getListaMarcasOficiales, buscarConflictoCodigoProducto, validarCodigosVariantesEnTabla } from '../utils.js';
+import { getCollection, saveDocument, deleteDocument, formatCurrency, getTodayDate, updateDocument, capitalizeFirstLetter, showAlertModal, showConfirmationModal, roundUpToNearest50, normalizeString, showToast, fetchAndSquareImageUrl, showProgressModal, showInputModal, populateRubroSelect, promptCrearNuevoRubro, populateMarcaSelect, promptCrearNuevaMarca, findSimilarRubro, levenshteinDistance, getListaRubrosOficiales, getListaMarcasOficiales, buscarConflictoCodigoProducto, validarCodigosVariantesEnTabla, initCostoIvaControls } from '../utils.js';
 import { getFirestore, collection, onSnapshot, query, orderBy, getDocs, writeBatch, Timestamp, doc, where, addDoc, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore.js";
 import { functions } from '../firebase.js';
 import { httpsCallable } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-functions.js";
@@ -870,6 +870,9 @@ async function handleFormSubmit(e) {
                 return;
             }
             if (productoCodigo) productoCodigo.classList.remove('is-invalid');
+    if (productoCosto && typeof productoCosto._resetIvaControls === 'function') {
+        productoCosto._resetIvaControls();
+    }
         }
     }
 
@@ -1558,6 +1561,9 @@ function abrirProductoModal(modo, producto = null) {
     }
 
     if (productoCodigo) productoCodigo.classList.remove('is-invalid');
+    if (productoCosto && typeof productoCosto._resetIvaControls === 'function') {
+        productoCosto._resetIvaControls();
+    }
     const modalTitle = document.getElementById('productoModalLabel');
     const saveButton = document.getElementById('btnGuardarProducto');
 
@@ -1750,6 +1756,9 @@ function resetProductoModal() {
     const genericProfitFields = document.getElementById('generic-profit-fields');
     if (genericProfitFields) genericProfitFields.style.display = 'none';
     if (productoCodigo) productoCodigo.classList.remove('is-invalid');
+    if (productoCosto && typeof productoCosto._resetIvaControls === 'function') {
+        productoCosto._resetIvaControls();
+    }
     if (productoRubro) {
         populateRubroSelect(productoRubro, { preserveValue: false });
         productoRubro.value = '';
@@ -2687,6 +2696,7 @@ function init() {
     productoColor = document.getElementById('producto-color');
     productoRubro = document.getElementById('producto-rubro');
     productoCosto = document.getElementById('producto-costo');
+    initCostoIvaControls(productoCosto, document.getElementById('producto-costo-iva-controls'));
     productoVenta = document.getElementById('producto-venta');
     productoPorcentaje = document.getElementById('producto-porcentaje');
     productoStock = document.getElementById('producto-stock');

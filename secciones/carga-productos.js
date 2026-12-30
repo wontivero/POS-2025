@@ -2,7 +2,7 @@
 import { db, functions } from '../firebase.js';
 import { collection, writeBatch, doc, getDocs, query, where, addDoc, orderBy, Timestamp } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore.js";
 import { httpsCallable } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-functions.js";
-import { showAlertModal, showConfirmationModal, roundUpToNearest50, formatCurrency, normalizeString, capitalizeFirstLetter, showToast, fetchAndSquareImageUrl, showInputModal, populateRubroSelect, promptCrearNuevoRubro, getListaRubrosOficiales, populateMarcaSelect, promptCrearNuevaMarca, getListaMarcasOficiales, buscarConflictoCodigoProducto, validarCodigosVariantesEnTabla } from '../utils.js';
+import { showAlertModal, showConfirmationModal, roundUpToNearest50, formatCurrency, normalizeString, capitalizeFirstLetter, showToast, fetchAndSquareImageUrl, showInputModal, populateRubroSelect, promptCrearNuevoRubro, getListaRubrosOficiales, populateMarcaSelect, promptCrearNuevaMarca, getListaMarcasOficiales, buscarConflictoCodigoProducto, validarCodigosVariantesEnTabla, initCostoIvaControls } from '../utils.js';
 import { getProductos, getMarcas, getColores, getRubros, getAppConfig } from './dataManager.js';
 
 function getDefaultProfitMargin() {
@@ -36,6 +36,7 @@ export async function init() {
     prodColor = document.getElementById('prod-color');
     prodRubro = document.getElementById('prod-rubro');
     prodCosto = document.getElementById('prod-costo');
+    initCostoIvaControls(prodCosto, document.getElementById('prod-costo-iva-controls'));
     prodGanancia = document.getElementById('prod-ganancia');
     prodVenta = document.getElementById('prod-venta');
     prodStock = document.getElementById('prod-stock');
@@ -1062,6 +1063,9 @@ async function agregarProductoAGrilla(duplicarDespues = false) {
 
 function limpiarFormulario() {
     form.reset();
+    if (prodCosto && typeof prodCosto._resetIvaControls === 'function') {
+        prodCosto._resetIvaControls();
+    }
     form.classList.remove('duplicando');
     modoFormulario = 'nuevo';
     productoEnEdicionId = null;
